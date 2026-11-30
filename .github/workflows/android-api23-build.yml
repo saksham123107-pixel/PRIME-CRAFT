@@ -44,14 +44,14 @@ jobs:
         run: cargo install cargo-ndk --version 4.1.2 --locked
       - name: Build FFmpeg for Android API 23
         working-directory: src
-        run: scripts/ffmpeg-mobile.sh ${{ matrix.rust_target }}
+        run: bash scripts/ffmpeg-mobile.sh ${{ matrix.rust_target }}
       - name: Fetch sherpa-onnx Android runtime
         working-directory: src
-        run: scripts/sherpa-mobile.sh ${{ matrix.rust_target }}
+        run: bash scripts/sherpa-mobile.sh ${{ matrix.rust_target }}
       - name: Build release APK
         working-directory: src
         run: |
-          eval "$(scripts/mobile-env.sh ${{ matrix.rust_target }})"
+          eval "$(bash scripts/mobile-env.sh ${{ matrix.rust_target }})"
           cd crates/capcraft-android/android
           ./gradlew --no-daemon assembleRelease -Pcapcraft.abis=${{ matrix.abi }}
       - uses: actions/upload-artifact@v4
