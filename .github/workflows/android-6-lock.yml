@@ -1,0 +1,35 @@
+name: Refresh Android legacy-audio lockfile
+
+on:
+  push:
+    branches:
+      - android-6-api23-compat
+    paths:
+      - "src/crates/concat-host/Cargo.toml"
+
+permissions:
+  contents: write
+
+jobs:
+  lockfile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: android-6-api23-compat
+      - uses: dtolnay/rust-toolchain@1.93.1
+      - name: Resolve the Android 6-compatible audio backend
+        working-directory: src
+        run: cargo update -p cpal --precise 0.15.3
+      - name: Validate the lockfile
+        working-directory: src
+        run: cargo metadata --locked --format-version 1 > /dev/null
+      - name: Commit the regenerated lockfile
+        run: |
+          if ! git diff --quiet -- src/Cargo.lock; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add src/Cargo.lock
+            git commit -m "chore(android): lock legacy-compatible audio backend"
+            git push
+          fi
