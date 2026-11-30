@@ -1,4 +1,4 @@
-name: Android API 23 compatibility build
+name: PRIME CRAFT Android 10–16 release build
 
 on:
   push:
@@ -42,7 +42,7 @@ jobs:
           targets: ${{ matrix.rust_target }}
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --version 4.1.2 --locked
-      - name: Build FFmpeg for Android API 23
+      - name: Build FFmpeg for Android API 29
         working-directory: src
         run: bash scripts/ffmpeg-mobile.sh ${{ matrix.rust_target }}
       - name: Fetch sherpa-onnx Android runtime
