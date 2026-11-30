@@ -5,6 +5,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -161,7 +162,7 @@ private fun loadMedia(context: Context): List<Item> {
         MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString(),
     )
     context.contentResolver.query(
-        MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL),
+        MediaStore.Files.getContentUri("external"),
         projection,
         selection,
         args,
@@ -188,6 +189,38 @@ private fun loadMedia(context: Context): List<Item> {
     }
     return out
 }
+
+
+/**
+ * Loads a bounded thumbnail on every supported Android version. ContentResolver.loadThumbnail and
+ * android.util.Size are API 29; Android 6-9 use MediaStore's legacy thumbnail tables, then a
+ * sampled stream decode for providers that do not have a generated thumbnail.
+ */
+private fun loadThumbnailCompat(context: Context, item: Item, width: Int, height: Int): Bitmap? =
+    runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return@runCatching context.contentResolver.loadThumbnail(item.uri, Size(width, height), null)
+        }
+
+        val resolver = context.contentResolver
+        val id = ContentUris.parseId(item.uri)
+        val legacy = if (item.video) {
+            MediaStore.Video.Thumbnails.getThumbnail(resolver, id, MediaStore.Video.Thumbnails.MINI_KIND, null)
+        } else {
+            MediaStore.Images.Thumbnails.getThumbnail(resolver, id, MediaStore.Images.Thumbnails.MINI_KIND, null)
+        }
+        if (legacy != null) return@runCatching legacy
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(item.uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= width && bounds.outHeight / (sample * 2) >= height) {
+            sample *= 2
+        }
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        resolver.openInputStream(item.uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+    }.getOrNull()
 
 /** A length as the reference shows it on a tile: minutes and seconds, a part second counted whole. */
 private fun clock(ms: Long): String {
@@ -469,7 +502,7 @@ private fun MediaPreview(item: Item, place: Int, multiple: Boolean, onClose: () 
     val context = LocalContext.current
     androidx.activity.compose.BackHandler(onBack = onClose)
     val picture by produceState<android.graphics.Bitmap?>(null, item.uri) {
-        value = withContext(Dispatchers.IO) { runCatching { context.contentResolver.loadThumbnail(item.uri, Size(1080, 1920), null) }.getOrNull() }
+        value = withContext(Dispatchers.IO) { runCatching { loadThumbnailCompat(context, item, 1080, 1920) }.getOrNull() }
     }
     Box(Modifier.fillMaxSize().background(Color.Black).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}) {
         if (item.video) {
@@ -518,7 +551,7 @@ private fun Thumb(item: Item, modifier: Modifier) {
     val picture by produceState(thumbs.get(key), key) {
         if (value == null) {
             value = withContext(Dispatchers.IO) {
-                runCatching { context.contentResolver.loadThumbnail(item.uri, Size(240, 240), null) }.getOrNull()?.also { thumbs.put(key, it) }
+                runCatching { loadThumbnailCompat(context, item, 240, 240) }.getOrNull()?.also { thumbs.put(key, it) }
             }
         }
     }
