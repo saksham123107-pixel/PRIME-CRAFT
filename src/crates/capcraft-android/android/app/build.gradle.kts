@@ -96,10 +96,16 @@ abstract class CargoNdkBuild : DefaultTask() {
         // and the runtime libraries sherpa-onnx needs (its C API, ONNX Runtime, libc++).
         val keep = setOf("libcapcraft_android.so")
         File(out).walk().filter { it.isFile && it.name !in keep }.forEach { it.delete() }
+        // The runtime libraries are one ABI's, and the directory they are in names it
+        // (vendor/sherpa-onnx/jniLibs/arm64-v8a, …/armeabi-v7a, …). Put them in that ABI's folder,
+        // or, when the directory is not named after an ABI, in the one ABI being built. A build of
+        // two ABIs cannot take one ABI's runtime for both.
         val runtime = File(runtimeLibs.get())
-        if (runtime.isDirectory && "arm64-v8a" in abis.get()) {
+        val runtimeAbi = runtime.name.takeIf { it in abis.get() } ?: abis.get().singleOrNull()
+        if (runtime.isDirectory && runtimeAbi != null) {
+            val abiDir = File(out, runtimeAbi).apply { mkdirs() }
             runtime.listFiles { f -> f.extension == "so" }.orEmpty().forEach { lib ->
-                lib.copyTo(File(out, "arm64-v8a/${lib.name}"), overwrite = true)
+                lib.copyTo(File(abiDir, lib.name), overwrite = true)
             }
         }
     }
