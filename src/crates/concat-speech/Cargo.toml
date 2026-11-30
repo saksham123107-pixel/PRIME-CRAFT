@@ -27,6 +27,13 @@ bzip2 = "0.6"
 # pure-Rust regex backend, so no C library rides along. Behind `chatterbox`,
 # which the desktop app turns on: a gigabyte of model is not for a phone.
 ort = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+ort = { workspace = true, optional = true, features = ["load-dynamic"] }
+
+[target.'cfg(not(any(target_os = "android", all(target_os = "macos", target_arch = "x86_64"))))'.dependencies]
+ort = { workspace = true, optional = true, features = ["download-binaries", "copy-dylibs"] }
+
 # Where ONNX Runtime is made ready, the one place for the cutout's models
 # and these: on an Intel Mac it is loaded at first use, and not at all on a
 # macOS older than it. concat-vision's manifest also picks the runtime API

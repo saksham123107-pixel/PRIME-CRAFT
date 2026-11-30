@@ -1,5 +1,24 @@
 # PRIME CRAFT — Project Session Notes
 
+## 0. Latest build-fix update — 2026-11-30
+
+The previous Release run ( [run 46402337124](https://github.com/saksham123107-pixel/PRIME-CRAFT/actions/runs/46402337124) ) failed after both architectures completed FFmpeg and sherpa preparation.
+
+Verified root causes:
+- `ort-sys 2.0.0-rc.13` has no downloadable ONNX Runtime binary for `armv7-linux-androideabi`.
+- Compose 1.12.1 requires `compileSdk 37`, while the workflow was compiling against API 36.
+
+New fixes committed for validation:
+- Removed globally enabled ORT binary downloads. Non-Android targets retain downloaded/copied binaries; Android uses `load-dynamic`.
+- Android initializes ORT from the ABI-specific `libonnxruntime.so` supplied by the sherpa-onnx Android runtime.
+- The Gradle native packaging task now copies sherpa/ORT shared libraries into every selected ABI directory, including `armeabi-v7a`.
+- Upgraded Android Gradle Plugin to 9.3.0, set `compileSdk = 37`, and install SDK package `platforms;android-37.0` with the directory alias expected by AGP.
+- Kept `minSdk = 29` (Android 10) and `targetSdk = 36` (Android 16). API 37 is compile-only; it does not raise the install minimum or opt the app into Android 17 runtime behavior.
+
+**Build status:** fixes are pushed for CI validation. No APK is declared ready until both ARMv7 and ARM64 Release jobs pass and upload their artifacts. The Android runtime loading path will still require device testing after compilation.
+
+---
+
 > This file is the running handoff log for the PRIME CRAFT Android fork. Update it whenever project work changes.
 
 ## 1. Current project identity

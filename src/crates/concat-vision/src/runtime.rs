@@ -81,7 +81,24 @@ pub fn ready() -> Result<(), String> {
             })
             .clone()
     }
-    #[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
+    #[cfg(target_os = "android")]
+    {
+        static LOADED: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+        LOADED
+            .get_or_init(|| {
+                // sherpa-mobile.sh packages the ABI-matched ONNX Runtime beside the
+                // sherpa C API in the APK's native library directory.
+                let _ = ort::init_from("libonnxruntime.so")
+                    .map_err(|error| format!("could not load ONNX Runtime: {error}"))?
+                    .commit();
+                Ok(())
+            })
+            .clone()
+    }
+    #[cfg(not(any(
+        target_os = "android",
+        all(target_os = "macos", target_arch = "x86_64")
+    )))]
     Ok(())
 }
 
@@ -93,6 +110,7 @@ pub struct Model {
 impl Model {
     /// Loads a model from its bytes.
     pub fn from_bytes(bytes: &[u8]) -> Result<Model, String> {
+        ready()?;
         Model::build(bytes, &[], accelerators())
     }
 
@@ -103,6 +121,7 @@ impl Model {
     /// what its older format could, and gave the rest to the CPU: Enhance
     /// ran at 27 seconds a 1080p frame through it, and 1.8 like this.
     pub fn from_file_fixed(path: &std::path::Path, dims: &[(&str, i64)]) -> Result<Model, String> {
+        ready()?;
         let bytes = std::fs::read(path)
             .map_err(|error| format!("could not read {}: {error}", path.display()))?;
         Model::build(&bytes, dims, fixed_accelerators())

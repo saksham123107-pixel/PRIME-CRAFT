@@ -97,9 +97,13 @@ abstract class CargoNdkBuild : DefaultTask() {
         val keep = setOf("libcapcraft_android.so")
         File(out).walk().filter { it.isFile && it.name !in keep }.forEach { it.delete() }
         val runtime = File(runtimeLibs.get())
-        if (runtime.isDirectory && "arm64-v8a" in abis.get()) {
-            runtime.listFiles { f -> f.extension == "so" }.orEmpty().forEach { lib ->
-                lib.copyTo(File(out, "arm64-v8a/${lib.name}"), overwrite = true)
+        if (runtime.isDirectory) {
+            // sherpa-onnx and ONNX Runtime are ABI-specific; package the matching
+            // shared libraries for every ABI selected for this APK.
+            for (abi in abis.get()) {
+                runtime.listFiles { f -> f.extension == "so" }.orEmpty().forEach { lib ->
+                    lib.copyTo(File(out, "${abi}/${lib.name}"), overwrite = true)
+                }
             }
         }
     }
@@ -249,7 +253,7 @@ abstract class LucideIconsTask : DefaultTask() {
 
 android {
     namespace = "io.github.artcraftandroid.capcraft"
-    compileSdk = 36
+    compileSdk = 37
     ndkVersion = "27.2.12479018"
 
     defaultConfig {

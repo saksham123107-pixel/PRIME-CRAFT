@@ -23,6 +23,12 @@ png = "0.17"
 # the CPU provider is always there behind it.
 ort = { workspace = true, optional = true }
 
+[target.'cfg(target_os = "android")'.dependencies]
+ort = { workspace = true, optional = true, features = ["load-dynamic"] }
+
+[target.'cfg(not(any(target_os = "android", all(target_os = "macos", target_arch = "x86_64"))))'.dependencies]
+ort = { workspace = true, optional = true, features = ["download-binaries", "copy-dylibs"] }
+
 [target.'cfg(target_vendor = "apple")'.dependencies]
 ort = { workspace = true, optional = true, features = ["coreml"] }
 
@@ -38,9 +44,6 @@ ort = { workspace = true, optional = true, features = ["coreml"] }
 # and pyke publishes no Windows build without one.
 [target.'cfg(target_os = "windows")'.dependencies]
 ort = { workspace = true, optional = true, features = ["directml"] }
-
-[target.'cfg(target_os = "android")'.dependencies]
-ort = { workspace = true, optional = true, features = ["nnapi"] }
 
 # The ONNX Runtime API ort asks for: 27, served by the 1.28 every other
 # target links, everywhere but an Intel Mac.
