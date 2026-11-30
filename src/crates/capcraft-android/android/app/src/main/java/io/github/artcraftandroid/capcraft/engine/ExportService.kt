@@ -40,6 +40,8 @@ class ExportService : Service() {
         @Volatile private var shown = -1
 
         private fun channel(context: Context) {
+            // Notification channels were introduced in Android 8.0 (API 26).
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
             if (manager.getNotificationChannel(CHANNEL) == null) {
                 manager.createNotificationChannel(NotificationChannel(CHANNEL, "Exports", NotificationManager.IMPORTANCE_LOW))
