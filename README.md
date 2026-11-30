@@ -154,6 +154,7 @@ CapCraft for Android is in beta.
   scripts/ffmpeg-mobile.sh aarch64-linux-android  # or armv7-linux-androideabi
   scripts/sherpa-mobile.sh aarch64-linux-android  # or armv7-linux-androideabi
   eval "$(scripts/mobile-env.sh aarch64-linux-android)"
+  # For 32-bit ARM, use armv7-linux-androideabi in all three commands above.
   ```
 * then enter `src/crates/capcraft-android/android` and run `./gradlew assembleRelease`.
 
