@@ -19,17 +19,20 @@
 # app bundle embeds; SHERPA_ONNX_LIB_DIR is its device slice.
 set -euo pipefail
 
-target=${1:?target triple: aarch64-linux-android, x86_64-linux-android or aarch64-apple-ios}
+target=${1:?target triple: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android or aarch64-apple-ios}
 workspace=$(cd "$(dirname "$0")/.." && pwd)
 version=$(grep -A1 'name = "sherpa-onnx-sys"' "$workspace/Cargo.lock" | sed -n 's/^version = "\(.*\)"/\1/p')
 release=https://github.com/k2-fsa/sherpa-onnx/releases/download
 
 case "$target" in
-  aarch64-linux-android|x86_64-linux-android)
+  aarch64-linux-android|armv7-linux-androideabi|x86_64-linux-android)
     out=${2:-$workspace/vendor/sherpa-onnx}
     # The ABI's folder, as Android names it.
-    abi=arm64-v8a
-    [ "$target" = x86_64-linux-android ] && abi=x86_64
+    case "$target" in
+      aarch64-linux-android) abi=arm64-v8a ;;
+      armv7-linux-androideabi) abi=armeabi-v7a ;;
+      x86_64-linux-android) abi=x86_64 ;;
+    esac
     ndk=${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}
     if [ -z "$ndk" ]; then
       sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
