@@ -13,7 +13,9 @@ permissions:
 jobs:
   android:
     name: Build ${{ matrix.abi }}
-    runs-on: ubuntu-latest
+    # The image the release workflow uses: it ships the SDK platform 37 that
+    # AndroidX and Compose require to compile (see compileSdk).
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -36,9 +38,17 @@ jobs:
           packages: platform-tools
       - name: Install Android SDK and NDK
         run: |
-          # AndroidX and Compose need to be compiled against 37 (see compileSdk in
-          # app/build.gradle.kts). Only the platform is needed, not build-tools.
-          sdkmanager "platforms;android-37" "platform-tools" "ndk;27.2.12479018" "cmake;3.22.1"
+          sdkmanager "platform-tools" "ndk;27.2.12479018" "cmake;3.22.1"
+          # AndroidX and Compose must be compiled against 37 (see compileSdk in
+          # app/build.gradle.kts). The image normally ships that platform; only
+          # ask for it when it is missing, and say what is installed if that fails.
+          if ! ls "$ANDROID_SDK_ROOT/platforms" 2>/dev/null | grep -qx "android-37"; then
+            sdkmanager "platforms;android-37" || {
+              echo "::error title=Android SDK 37 missing::sdkmanager could not install platforms;android-37. Installed platforms: $(ls "$ANDROID_SDK_ROOT/platforms" | tr '\n' ' ')"
+              exit 1
+            }
+          fi
+          ls "$ANDROID_SDK_ROOT/platforms"
           echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@1.93.1
