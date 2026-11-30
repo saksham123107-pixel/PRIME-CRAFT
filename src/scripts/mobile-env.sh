@@ -2,7 +2,7 @@
 # The build environment for a phone, as shell exports:
 #
 #   eval "$(scripts/mobile-env.sh aarch64-linux-android)"
-#   cargo ndk -t arm64-v8a --platform 26 build -p concat-android
+#   cargo ndk -t arm64-v8a --platform 23 build -p concat-android
 #
 #   eval "$(scripts/mobile-env.sh aarch64-apple-ios)"
 #   cargo build -p concat --target aarch64-apple-ios
