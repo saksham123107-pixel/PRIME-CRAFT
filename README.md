@@ -6,7 +6,8 @@
 
 <p align="center">
   <b>CapCraft-android is an open-source reimplementation of the CapCut android app.</b><br>
-  Many credits to the original maintainers, <a href="https://github.com/jub0t">jub0t</a> and the Concat contributors.
+  Original project by <a href="https://github.com/jub0t">jub0t</a> and the Concat contributors.<br>
+  <b>Maintained and adapted for Android 6+ by <a href="https://github.com/saksham123107-pixel">PRIMEx</a>.</b>
 </p>
 
 <p align="center">
@@ -175,6 +176,14 @@ Build time dependencies:
 </details>
 
 *Builds are only tested in WSL Ubuntu on Windows 11.*
+
+<br>
+
+## Maintainer and credits
+
+**PRIMEx** — [@saksham123107-pixel](https://github.com/saksham123107-pixel) maintains this fork and is working on Android 6.0+ (API 23+) compatibility, legacy-device support and build improvements.
+
+CapCraft is based on the work of the original project maintainers, [jub0t](https://github.com/jub0t) and the Concat contributors. Their original work and applicable project licensing remain acknowledged; this fork does not claim authorship of the upstream project.
 
 <br>
 
