@@ -166,7 +166,7 @@ pub fn init(files_dir: String, cache_dir: String) -> Result<(), MobileError> {
         playback: Mutex::new(None),
     });
     log::info!(
-        "CapCraft engine {} started in {files_dir}",
+        "PRIME CRAFT engine {} started in {files_dir}",
         env!("CARGO_PKG_VERSION")
     );
     Ok(())

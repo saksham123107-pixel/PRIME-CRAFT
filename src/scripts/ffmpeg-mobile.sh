@@ -21,13 +21,13 @@
 # the desktop bundles have no place there.
 set -euo pipefail
 
-target=${1:?target triple: aarch64-linux-android, x86_64-linux-android, aarch64-apple-ios or aarch64-apple-ios-sim}
+target=${1:?target triple: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android, aarch64-apple-ios or aarch64-apple-ios-sim}
 workspace=$(cd "$(dirname "$0")/.." && pwd)
 out=${2:-$workspace/vendor/ffmpeg/$target}
 version=${FFMPEG_VERSION:-8.1}
-# Oldest OS each build runs on. Android 8.0 is where AAudio, the audio
-# path the engine plays through, appears; iOS 15 is where Slint draws.
-android_api=${ANDROID_API:-26}
+# Oldest OS each build runs on. Android 6.0 is supported; Oboe falls back
+# to OpenSL ES before AAudio is available. iOS 15 is where Slint draws.
+android_api=${ANDROID_API:-29}
 ios_min=${IPHONEOS_DEPLOYMENT_TARGET:-15.0}
 jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
 
@@ -63,7 +63,7 @@ common=(
 )
 
 case "$target" in
-  aarch64-linux-android|x86_64-linux-android)
+  aarch64-linux-android|armv7-linux-androideabi|x86_64-linux-android)
     ndk=${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}
     if [ -z "$ndk" ]; then
       sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
@@ -76,16 +76,16 @@ case "$target" in
     # The x86_64 build is the one CI's emulators can run, never shipped:
     # FFmpeg's hand-written assembly is left out there, so the build needs
     # no assembler, and its speed is nobody's concern.
-    if [ "$target" = aarch64-linux-android ]; then
-      arch=(--arch=aarch64 --cpu=armv8-a)
-    else
-      arch=(--arch=x86_64 --disable-x86asm)
-    fi
+    case "$target" in
+      aarch64-linux-android) arch=(--arch=aarch64 --cpu=armv8-a); clang_target=$target ;;
+      armv7-linux-androideabi) arch=(--arch=arm --cpu=armv7-a); clang_target=armv7a-linux-androideabi ;;
+      x86_64-linux-android) arch=(--arch=x86_64 --disable-x86asm); clang_target=$target ;;
+    esac
     (cd "$build" && "$src/configure" "${common[@]}" \
       --target-os=android "${arch[@]}" \
       --sysroot="$ndk/toolchains/llvm/prebuilt/$host_tag/sysroot" \
-      --cc="$bin/$target$android_api-clang" \
-      --cxx="$bin/$target$android_api-clang++" \
+      --cc="$bin/$clang_target$android_api-clang" \
+      --cxx="$bin/$clang_target$android_api-clang++" \
       --ar="$bin/llvm-ar" --nm="$bin/llvm-nm" --ranlib="$bin/llvm-ranlib" --strip="$bin/llvm-strip" \
       --enable-jni --enable-mediacodec \
       --extra-cflags="-fno-omit-frame-pointer" \

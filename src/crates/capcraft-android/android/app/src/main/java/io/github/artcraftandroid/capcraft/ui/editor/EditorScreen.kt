@@ -324,7 +324,7 @@ private class ScrubMeter {
     fun rest(width: Int, height: Int) {
         if (frames == 0) return
         val span = (last - first).coerceAtLeast(1L)
-        android.util.Log.d("CapCraft", "scrub %d frames, %.1f fps, %.1f ms a frame at %dx%d".format(frames, frames * 1e9 / span, busy / 1e6 / frames, width, height))
+        android.util.Log.d("PrimeCraft", "scrub %d frames, %.1f fps, %.1f ms a frame at %dx%d".format(frames, frames * 1e9 / span, busy / 1e6 / frames, width, height))
         frames = 0
         busy = 0L
     }
@@ -390,7 +390,7 @@ private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageB
                     frames++
                     val now = System.nanoTime()
                     if (now - since >= 2_000_000_000L) {
-                        android.util.Log.d("CapCraft", "preview %.1f fps at %dx%d, %d frames skipped".format(frames * 1e9 / (now - since), width, height, skipped))
+                        android.util.Log.d("PrimeCraft", "preview %.1f fps at %dx%d, %d frames skipped".format(frames * 1e9 / (now - since), width, height, skipped))
                         frames = 0
                         skipped = 0
                         since = now

@@ -1,17 +1,18 @@
 <p align="center">
-  <img src="docs/images/capcraft-512.png" alt="CapCraft's app icon" width="128">
+  <img src="docs/images/prime-craft-512.png" alt="PRIME CRAFT's app icon" width="128">
 </p>
 
-<h1 align="center">CapCraft for Android</h1>
+<h1 align="center">PRIME CRAFT</h1>
 
 <p align="center">
-  <b>CapCraft-android is an open-source reimplementation of the CapCut android app.</b><br>
-  Many credits to the original maintainers, <a href="https://github.com/jub0t">jub0t</a> and the Concat contributors.
+  <b>PRIME CRAFT is an open-source video editor for Android, built on the CapCraft / Concat engine.</b><br>
+  Original project by <a href="https://github.com/jub0t">jub0t</a> and the Concat contributors.<br>
+  <b>Maintained and rebranded for Android 10+ by <a href="https://github.com/saksham123107-pixel">PRIMEx</a>.</b>
 </p>
 
 <p align="center">
-  <a href="https://github.com/artcraft-android/capcraft-android/releases"><img src="https://raw.githubusercontent.com/Kunzisoft/Github-badge/main/get-it-on-github.png" alt="Get it on GitHub" height="60"></a>
-  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/artcraft-android/capcraft-android"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="60"></a>
+  <a href="https://github.com/saksham123107-pixel/PRIME-CRAFT/releases"><img src="https://raw.githubusercontent.com/Kunzisoft/Github-badge/main/get-it-on-github.png" alt="Get it on GitHub" height="60"></a>
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/saksham123107-pixel/PRIME-CRAFT"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="60"></a>
 </p>
 
 <p align="center">
@@ -121,7 +122,7 @@
 
 ## Planned features
 
-CapCraft for Android is in beta.
+PRIME CRAFT is in beta.
 
 | Area | Status |
 |---|---|
@@ -138,7 +139,7 @@ CapCraft for Android is in beta.
 | Aspect ratios, backgrounds, cover, AutoCut, collage | ✅ |
 | Export at 480p to 4K, 24 to 60 fps, GIF and photo, saved to the gallery and shared | ✅ |
 | A music library, downloadable effects and templates | ⬜ |
-| Generative AI, cloud storage, accounts | 🚫 CapCraft is a local app |
+| Generative AI, cloud storage, accounts | 🚫 PRIME CRAFT is a local app |
 
 <sub>✅ works today · 🚧 in progress · ⬜ not started · 🚫 not planned</sub>
 
@@ -151,9 +152,10 @@ CapCraft for Android is in beta.
 * Make sure you have at least 10 GB of free disk space
 * In `src`, with `ANDROID_HOME` pointing at your Android SDK:
   ```
-  scripts/ffmpeg-mobile.sh aarch64-linux-android
-  scripts/sherpa-mobile.sh aarch64-linux-android
+  scripts/ffmpeg-mobile.sh aarch64-linux-android  # or armv7-linux-androideabi
+  scripts/sherpa-mobile.sh aarch64-linux-android  # or armv7-linux-androideabi
   eval "$(scripts/mobile-env.sh aarch64-linux-android)"
+  # For 32-bit ARM, use armv7-linux-androideabi in all three commands above.
   ```
 * then enter `src/crates/capcraft-android/android` and run `./gradlew assembleRelease`.
 
@@ -165,9 +167,9 @@ Build time dependencies:
   ```
       Linux or macOS (on Windows, WSL)
       rustup (it installs the Rust release rust-toolchain.toml names)
-      rustup target add aarch64-linux-android
+      rustup target add aarch64-linux-android armv7-linux-androideabi
       cargo install cargo-ndk --version 4.1.2 --locked
-      Android SDK (API 37) and NDK 29.0.14206865
+      Android SDK (API 36) and NDK 27.2.12479018
       JDK 17 or newer
       cmake, make, clang (libclang-dev), curl
   ```
@@ -177,9 +179,17 @@ Build time dependencies:
 
 <br>
 
+## Maintainer and credits
+
+**PRIMEx** — [@saksham123107-pixel](https://github.com/saksham123107-pixel) maintains this fork, which is named PRIME CRAFT and supports Android 10+ (API 29+) on both ARM64 and 32-bit ARMv7 phones.
+
+CapCraft is based on the work of the original project maintainers, [jub0t](https://github.com/jub0t) and the Concat contributors. Their original work and applicable project licensing remain acknowledged; this fork does not claim authorship of the upstream project.
+
+<br>
+
 ## License
 
-[AGPL-3.0-or-later](LICENSE), CapCraft for Android is not affiliated with, endorsed by or connected to ByteDance or CapCut.
+[AGPL-3.0-or-later](LICENSE). PRIME CRAFT is not affiliated with, endorsed by or connected to ByteDance or CapCut.
 
 <br>
 

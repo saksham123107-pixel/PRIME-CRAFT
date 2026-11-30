@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PRIME CRAFT's icon: the owner's blue play/film-strip glyph on a white tile, drawn per density
+     by tools/make-icons.sh. Before Android 8.0 this file is the launcher icon itself; from 8.0 the
+     launcher prefers the adaptive icon in mipmap-anydpi-v26. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+    <monochrome android:drawable="@mipmap/ic_launcher_monochrome" />
+</adaptive-icon>

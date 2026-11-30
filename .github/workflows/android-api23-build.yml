@@ -1,0 +1,61 @@
+name: PRIME CRAFT Android 10–16 release build
+
+on:
+  push:
+    branches:
+      - android-6-api23-compat
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Build ${{ matrix.abi }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            rust_target: aarch64-linux-android
+          - abi: armeabi-v7a
+            rust_target: armv7-linux-androideabi
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: android-6-api23-compat
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android SDK and NDK
+        run: |
+          sdkmanager "platforms;android-36" "ndk;27.2.12479018" "cmake;3.22.1"
+          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@1.93.1
+        with:
+          targets: ${{ matrix.rust_target }}
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Build FFmpeg for Android API 29
+        working-directory: src
+        run: bash scripts/ffmpeg-mobile.sh ${{ matrix.rust_target }}
+      - name: Fetch sherpa-onnx Android runtime
+        working-directory: src
+        run: bash scripts/sherpa-mobile.sh ${{ matrix.rust_target }}
+      - name: Build release APK
+        working-directory: src
+        run: |
+          eval "$(bash scripts/mobile-env.sh ${{ matrix.rust_target }})"
+          cd crates/capcraft-android/android
+          bash ./gradlew --no-daemon assembleRelease -Pcapcraft.abis=${{ matrix.abi }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prime-craft-android-10plus-${{ matrix.abi }}
+          path: src/crates/capcraft-android/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
