@@ -39,17 +39,18 @@ Android 17 is not configured. The current workflow installs Android SDK platform
 
 ## 4. Latest verified Release build status
 
-**Latest run:** https://github.com/saksham123107-pixel/PRIME-CRAFT/actions/runs/46400767501
+**Previous run:** https://github.com/saksham123107-pixel/PRIME-CRAFT/actions/runs/46400767501
+**Previous result:** Failed on both architectures; fixes for these failures are now committed in the current working tree.
 
 - Overall result: **FAILED**.
 - ARMv7 job: **FAILED** during the sherpa-onnx runtime setup step.
   - FFmpeg compilation completed successfully for ARMv7.
-  - Failure: script attempted to copy `libc++_shared.so` from an NDK sysroot folder named `armv7-linux-androideabi`, but that path does not exist.
+  - Failure: script attempted to copy `libc++_shared.so` from an NDK sysroot folder named `armv7-linux-androideabi`, but that path does not exist. **Fix now made:** map the Rust ARMv7 target to NDK sysroot directory `arm-linux-androideabi` and fail with a clear path message if it is absent.
   - Release APK build was skipped for this job.
 - ARM64 job: **FAILED** during the Release APK step.
   - FFmpeg compilation completed successfully.
   - sherpa-onnx runtime setup completed successfully.
-  - Failure: `./gradlew: Permission denied` (exit code 126).
+  - Failure: `./gradlew: Permission denied` (exit code 126). **Fix now made:** invoke the wrapper via `bash ./gradlew`, so the checkout's executable bit is not required.
   - Artifact upload was skipped.
 
 ### Earlier build problems observed

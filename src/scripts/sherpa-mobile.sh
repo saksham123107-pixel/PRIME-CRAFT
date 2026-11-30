@@ -51,8 +51,16 @@ case "$target" in
     # The C API and its runtime are what the engine loads; the JNI and
     # C++ bindings are for other languages.
     rm -f "$out/jniLibs/$abi/libsherpa-onnx-jni.so" "$out/jniLibs/$abi/libsherpa-onnx-cxx-api.so"
-    cp "$ndk/toolchains/llvm/prebuilt/$host_tag/sysroot/usr/lib/$target/libc++_shared.so" \
-      "$out/jniLibs/$abi/"
+    # The Android NDK uses the canonical ARM sysroot directory name
+    # "arm-linux-androideabi" for both 32-bit ARM ABIs; Rust's target triple
+    # includes the extra "v7" and is not a sysroot directory name.
+    case "$target" in
+      armv7-linux-androideabi) ndk_sysroot_triple=arm-linux-androideabi ;;
+      *) ndk_sysroot_triple=$target ;;
+    esac
+    libcxx="$ndk/toolchains/llvm/prebuilt/$host_tag/sysroot/usr/lib/$ndk_sysroot_triple/libc++_shared.so"
+    [ -f "$libcxx" ] || { echo "NDK C++ runtime not found: $libcxx" >&2; exit 1; }
+    cp "$libcxx" "$out/jniLibs/$abi/"
     echo "sherpa-onnx for Android is in $out/jniLibs"
     echo "  export SHERPA_ONNX_LIB_DIR=$out/jniLibs/$abi"
     ;;
