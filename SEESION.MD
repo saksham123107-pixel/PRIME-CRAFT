@@ -1,5 +1,13 @@
 # PRIME CRAFT — Project Session Notes
 
+## 0.1. Follow-up Cargo manifest correction — 2026-11-30
+
+The next build reached Rust compilation. ARMv7 passed FFmpeg and sherpa setup and entered `cargoBuildRelease`, then `concat-speech` failed because the Android ORT target tables had been placed before the remaining shared dependencies. Cargo consequently treated `log`, `whisper-rs`, and other dependencies as non-Android-only.
+
+**Correction:** moved the Android/non-Android ORT feature overrides to the bottom of `concat-speech/Cargo.toml`, after the ordinary dependency declarations. This keeps `log`, `whisper-rs`, and the other shared dependencies available on Android. A fresh two-ABI Release run is required to verify the correction.
+
+---
+
 ## 0. Latest build-fix update — 2026-11-30
 
 The previous Release run ( [run 46402337124](https://github.com/saksham123107-pixel/PRIME-CRAFT/actions/runs/46402337124) ) failed after both architectures completed FFmpeg and sherpa preparation.

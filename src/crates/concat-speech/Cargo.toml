@@ -28,12 +28,6 @@ bzip2 = "0.6"
 # which the desktop app turns on: a gigabyte of model is not for a phone.
 ort = { workspace = true, optional = true }
 
-[target.'cfg(target_os = "android")'.dependencies]
-ort = { workspace = true, optional = true, features = ["load-dynamic"] }
-
-[target.'cfg(not(any(target_os = "android", all(target_os = "macos", target_arch = "x86_64"))))'.dependencies]
-ort = { workspace = true, optional = true, features = ["download-binaries", "copy-dylibs"] }
-
 # Where ONNX Runtime is made ready, the one place for the cutout's models
 # and these: on an Intel Mac it is loaded at first use, and not at all on a
 # macOS older than it. concat-vision's manifest also picks the runtime API
@@ -92,6 +86,14 @@ ort = { workspace = true, optional = true, features = ["coreml"] }
 # instead, so there it runs on the CPU; concat-vision's manifest says why.
 [target.'cfg(target_os = "windows")'.dependencies]
 ort = { workspace = true, optional = true, features = ["directml"] }
+
+# Keep all ordinary speech dependencies above in the shared [dependencies] table.
+# Android loads ONNX Runtime from the ABI-matched sherpa native bundle.
+[target.'cfg(target_os = "android")'.dependencies]
+ort = { workspace = true, optional = true, features = ["load-dynamic"] }
+
+[target.'cfg(not(any(target_os = "android", all(target_os = "macos", target_arch = "x86_64"))))'.dependencies]
+ort = { workspace = true, optional = true, features = ["download-binaries", "copy-dylibs"] }
 
 [features]
 chatterbox = ["dep:ort", "dep:tokenizers", "dep:concat-vision"]
