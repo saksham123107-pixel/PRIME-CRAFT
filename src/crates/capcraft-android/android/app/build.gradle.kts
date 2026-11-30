@@ -14,7 +14,7 @@ val crateDir: File = rootDir.parentFile
 val cargoWorkspaceDir: File = crateDir.parentFile.parentFile
 val rustAbis: List<String> =
     providers.gradleProperty("capcraft.abis").getOrElse("arm64-v8a").split(',').map { it.trim() }.filter { it.isNotEmpty() }
-val minApi = 23
+val minApi = 29
 
 // The app's version: gradle.properties' capcraft.version. The version code follows from it
 // (0.0.1-beta → 101, 0.0.1-beta.2 → 102, 0.0.1 → 199, 0.1.0-beta → 10001), times ten plus the ABI
