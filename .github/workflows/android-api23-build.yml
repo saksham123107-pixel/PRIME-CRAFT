@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - android-6-api23-compat
+      - main
   workflow_dispatch:
 
 permissions:
@@ -22,9 +23,9 @@ jobs:
           - abi: armeabi-v7a
             rust_target: armv7-linux-androideabi
     steps:
+      # The ref that triggered the run: a push to either branch builds that
+      # branch, not a hard-coded one.
       - uses: actions/checkout@v4
-        with:
-          ref: android-6-api23-compat
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -49,11 +50,50 @@ jobs:
         working-directory: src
         run: bash scripts/sherpa-mobile.sh ${{ matrix.rust_target }}
       - name: Build release APK
+        id: apk
         working-directory: src
         run: |
+          set +e
           eval "$(bash scripts/mobile-env.sh ${{ matrix.rust_target }})"
           cd crates/capcraft-android/android
-          bash ./gradlew --no-daemon assembleRelease -Pcapcraft.abis=${{ matrix.abi }}
+          # --stacktrace and --info: a failing build must say why. The log is
+          # kept so the annotation below can carry the error itself.
+          bash ./gradlew --no-daemon --stacktrace --info assembleRelease \
+            -Pcapcraft.abis=${{ matrix.abi }} 2>&1 | tee "$GITHUB_WORKSPACE/gradle-${{ matrix.abi }}.log"
+          status=${PIPESTATUS[0]}
+          exit $status
+      - name: Publish the Gradle failure
+        if: failure()
+        working-directory: src
+        run: |
+          # Put the error where the run page shows it: annotations are served by
+          # the API, unlike the job log, which GitHub stores elsewhere.
+          log="$GITHUB_WORKSPACE/gradle-${{ matrix.abi }}.log"
+          [ -f "$log" ] || { echo "::error title=Gradle log missing::no log at $log"; exit 0; }
+          # Every line Gradle marks its own error with, plus the task that failed.
+          grep -E "^e: |error:|^> Task .* FAILED|^\* What went wrong:|^Caused by:|FAILURE: Build failed|^> " "$log" \
+            | tail -n 12 \
+            | while IFS= read -r line; do
+                escaped=$(printf '%s' "$line" | sed 's/%/%25/g; s/\r/\n/g')
+                echo "::error title=Gradle (${{ matrix.abi }})::$escaped"
+              done
+      - name: Show the Gradle failure in the summary
+        if: failure()
+        run: |
+          log="$GITHUB_WORKSPACE/gradle-${{ matrix.abi }}.log"
+          {
+            echo "## Gradle failure (${{ matrix.abi }})"
+            echo '```'
+            [ -f "$log" ] && tail -n 60 "$log" || echo "log missing"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the Gradle log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-log-${{ matrix.abi }}
+          path: gradle-${{ matrix.abi }}.log
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
           name: prime-craft-android-10plus-${{ matrix.abi }}
