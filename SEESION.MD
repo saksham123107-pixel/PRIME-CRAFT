@@ -1,5 +1,40 @@
 # PRIME CRAFT — Project Session Notes
 
+## 0.2. Successful two-ABI Release build — 2026-11-30
+
+**Verified successful workflow:** [run 46405437552](https://github.com/saksham123107-pixel/PRIME-CRAFT/actions/runs/46405437552)  
+**Built commit:** `c6068625d9d08adc596a5a297110760c54203cd7`  
+**Workflow conclusion:** `success`
+
+Both architecture jobs completed successfully, including Release compilation and artifact upload:
+
+- **ARM64:** `prime-craft-android-10plus-arm64-v8a`
+  - Artifact ID: `15373770742`
+  - Archive size: 46,675,619 bytes
+  - Extracted APK: `app-release.apk`
+  - APK archive test: passed
+  - Contains `lib/arm64-v8a/libcapcraft_android.so`, `libonnxruntime.so`, and `libc++_shared.so`.
+- **ARMv7:** `prime-craft-android-10plus-armeabi-v7a`
+  - Artifact ID: `15373102011`
+  - Archive size: 44,146,946 bytes
+  - Extracted APK: `app-release.apk`
+  - APK archive test: passed
+  - Contains `lib/armeabi-v7a/libcapcraft_android.so`, `libonnxruntime.so`, and `libc++_shared.so`.
+
+The following build blockers are now resolved:
+- NDK ARMv7 libc++ sysroot directory.
+- Shell script executable-bit assumptions.
+- Gradle wrapper permission.
+- ONNX Runtime binary download missing for ARMv7, by dynamically loading the ABI-specific sherpa-bundled runtime.
+- Compose 1.12.1 AAR metadata requiring compile SDK 37.
+- Android Cargo target-table placement that had excluded shared speech dependencies.
+
+Build configuration remains: minimum Android 10 (`minSdk 29`), target Android 16 (`targetSdk 36`), compile SDK 37, ARMv7 and ARM64.
+
+**Remaining validation:** the APKs are CI-built and archive-verified. They have not yet been installed and tested on physical Android 10–16 devices. Test launch, video/audio import, editing, and export on representative ARMv7 and ARM64 devices before a public production release.
+
+---
+
 ## 0.1. Follow-up Cargo manifest correction — 2026-11-30
 
 The next build reached Rust compilation. ARMv7 passed FFmpeg and sherpa setup and entered `cargoBuildRelease`, then `concat-speech` failed because the Android ORT target tables had been placed before the remaining shared dependencies. Cargo consequently treated `log`, `whisper-rs`, and other dependencies as non-Android-only.
