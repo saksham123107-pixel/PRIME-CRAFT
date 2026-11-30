@@ -96,6 +96,41 @@ The workflow now writes Gradle's error lines to check-run annotations (served by
    from the newest run's check-run annotations.
 5. The workflow runs on **`ubuntu-24.04`**, the image the release workflow uses.
 
+### ROOT CAUSE of the ARMv7 failure (confirmed from CI, 2026-11-30)
+
+```
+error: ort-sys@2.0.0-rc.13: no prebuilt binaries available for target armv7-linux-androideabi
+error: build script logged errors
+```
+
+**ONNX Runtime publishes no 32-bit ARM Android binary.** `ort`/`ort-sys` ships
+prebuilt runtime for arm64-v8a, x86_64 and x86 on Android — not armeabi-v7a.
+`concat-vision` uses it behind the `infer` feature for remove-background,
+AutoCut and similar; `concat-host` turns `infer` on unconditionally, so every
+build needs ONNX Runtime.
+
+Consequences that matter more than the build error:
+
+- **The upstream project has never shipped 32-bit ARM.** Its release workflow
+  runs `rustup target add aarch64-linux-android` and builds
+  `-Pcapcraft.abis=arm64-v8a` only. So the "ARMv7 is a required target" rule
+  in §7 is not something upstream supports today: the camera, audio and NDK
+  plumbing for armeabi-v7a exists (and works — FFmpeg and the sherpa runtime
+  both build for it), but the ONNX-dependent features cannot link.
+- **32-bit phones are almost all below the app's floor anyway.** Android 10+
+  (API 29) on 32-bit-only hardware is vanishingly rare; the ARMv7 build would
+  serve very few devices.
+- Making it build would need `infer` to be optional for ARMv7 *and* every
+  caller of the cutout (concat-host's `cutout` module, the Android crate's
+  `cutout.rs`/`body.rs`) to be feature-gated and to degrade at runtime. That is
+  a real change to the engine's API surface, not a flag.
+
+**Recommended:** ship arm64-v8a (as upstream does), keep Android 10 / API 29,
+and drop ARMv7 rather than adding compile-time-missing features to an APK that
+would crash on them. Fixing the runtime-library bug (below) is still right: it
+is what would have made an ARMv7 APK *look* built while missing its speech
+runtime.
+
 ### How to read a failure without the job log
 
 ```

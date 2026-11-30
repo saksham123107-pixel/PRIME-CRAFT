@@ -23,6 +23,13 @@ log=${1:?the failed Gradle log}
 abi=${2:-app}
 [ -f "$log" ] || { echo "::error title=Gradle log missing::no log at $log"; exit 0; }
 
+# cargo colours its output when Gradle asks for it, and the escape codes break
+# every pattern below. Work from a plain copy.
+plain=$(mktemp)
+trap 'rm -f "$plain"' EXIT
+sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g; s/\^\[\[[0-9;]*[A-Za-z]//g' "$log" > "$plain"
+log=$plain
+
 emit() { # emit <title> <body-from-stdin>
   local title=$1 body
   body=$(head -c 20000 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
