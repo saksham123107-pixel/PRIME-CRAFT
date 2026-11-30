@@ -75,20 +75,10 @@ jobs:
           exit $status
       - name: Publish the Gradle failure
         if: failure()
-        working-directory: src
-        run: |
-          # Put the error where the run page shows it. The job log and the
-          # uploaded artifact both live on blob storage that is not always
-          # reachable; check-run annotations are served by the API.
-          log="$GITHUB_WORKSPACE/gradle-${{ matrix.abi }}.log"
-          [ -f "$log" ] || { echo "::error title=Gradle log missing::no log at $log"; exit 0; }
-
-          # One annotation with the tail of the log, verbatim: this is what
-          # names a compiler error when nothing else does. % first, then the
-          # newlines the annotation escapes (rendered as line breaks).
-          tail -c 12000 "$log" | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g' \
-            | { read -r body; echo "::error title=Gradle log tail (${{ matrix.abi }})::${body}"; }
-
+        # The job log and the artifact both sit on blob storage that is not
+        # always reachable; annotations are served by the API, so the error is
+        # copied into them verbatim (.github/scripts/annotate-gradle-failure.sh).
+        run: bash .github/scripts/annotate-gradle-failure.sh "$GITHUB_WORKSPACE/gradle-${{ matrix.abi }}.log" ${{ matrix.abi }}
       - name: Show the Gradle failure in the summary
         if: failure()
         run: |
