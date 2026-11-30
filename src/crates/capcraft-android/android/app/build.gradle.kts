@@ -255,7 +255,13 @@ abstract class LucideIconsTask : DefaultTask() {
 
 android {
     namespace = "io.github.artcraftandroid.capcraft"
-    compileSdk = 36
+    // AndroidX, Jetpack Compose and Material 3 compile against the newest SDK.
+    // Compiling against less than they were built with fails the AAR metadata
+    // check ("requires libraries and applications that depend on it to compile
+    // against version …"), and no earlier platform can be asked to build them.
+    // targetSdk is what decides how the app behaves on a phone; compileSdk only
+    // has to be new enough to read their resources.
+    compileSdk = 37
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
