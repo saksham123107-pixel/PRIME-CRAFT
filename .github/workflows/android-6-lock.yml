@@ -6,6 +6,7 @@ on:
       - android-6-api23-compat
     paths:
       - "src/crates/concat-host/Cargo.toml"
+      - ".github/workflows/android-6-lock.yml"
 
 permissions:
   contents: write
