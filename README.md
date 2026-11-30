@@ -17,7 +17,7 @@
 <p align="center">
   <img alt="Rust engine" src="https://img.shields.io/badge/engine-Rust-lightblue?style=flat&logo=rust&logoColor=white">
   <img alt="Kotlin and Jetpack Compose" src="https://img.shields.io/badge/UI-Kotlin%20%C2%B7%20Jetpack%20Compose-blue?style=flat">
-  <img alt="Minimum: Android 10 (API 29)" src="https://img.shields.io/badge/min-Android%2010%20%28API%2029%29-blue?style=flat">
+  <img alt="Minimum: Android 6.0 (API 23)" src="https://img.shields.io/badge/min-Android%206.0%20%28API%2023%29-blue?style=flat">
   <img alt="Target: Android 16 (API 36)" src="https://img.shields.io/badge/target-Android%2016%20%28API%2036%29-blue?style=flat">
   <img alt="License: AGPL-3.0-or-later" src="https://img.shields.io/badge/license-AGPL--3.0--or--later-blue?style=flat">
   <img alt="Status: beta" src="https://img.shields.io/badge/status-beta-lightblue?style=flat">
@@ -151,8 +151,8 @@ CapCraft for Android is in beta.
 * Make sure you have at least 10 GB of free disk space
 * In `src`, with `ANDROID_HOME` pointing at your Android SDK:
   ```
-  scripts/ffmpeg-mobile.sh aarch64-linux-android
-  scripts/sherpa-mobile.sh aarch64-linux-android
+  scripts/ffmpeg-mobile.sh aarch64-linux-android  # or armv7-linux-androideabi
+  scripts/sherpa-mobile.sh aarch64-linux-android  # or armv7-linux-androideabi
   eval "$(scripts/mobile-env.sh aarch64-linux-android)"
   ```
 * then enter `src/crates/capcraft-android/android` and run `./gradlew assembleRelease`.
@@ -165,7 +165,7 @@ Build time dependencies:
   ```
       Linux or macOS (on Windows, WSL)
       rustup (it installs the Rust release rust-toolchain.toml names)
-      rustup target add aarch64-linux-android
+      rustup target add aarch64-linux-android armv7-linux-androideabi
       cargo install cargo-ndk --version 4.1.2 --locked
       Android SDK (API 37) and NDK 29.0.14206865
       JDK 17 or newer
