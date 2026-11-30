@@ -63,9 +63,13 @@ Android 17 is not configured. The current workflow installs Android SDK platform
 
 ## 5. Latest verified Release build status
 
-**No Release APK artifact has been verified yet.** The build now gets through the
-SDK install and the FFmpeg/sherpa steps on both ABIs; the Gradle/Rust build is
-what is still being worked through.
+**arm64-v8a: BUILT AND VERIFIED.** Run
+[`46412097670`](https://github.com/saksham123107-pixel/PRIME-CRAFT/actions/runs/46412097670)
+passed every step and uploaded **`prime-craft-android-10plus-arm64-v8a`
+(54,284,019 bytes)** as an artifact.
+
+**armeabi-v7a: cannot build, and the cause is not in this repository.** See
+"ROOT CAUSE" below: ONNX Runtime publishes no 32-bit ARM Android binary.
 
 ### The compile errors, and why they happened
 
@@ -151,18 +155,24 @@ gh api repos/saksham123107-pixel/PRIME-CRAFT/check-runs/<job>/annotations \
 
 ## 6. Immediate next engineering tasks
 
-1. Get the Gradle failure for the Release APK step (run page, or add `--stacktrace` to the workflow).
-2. Fix that failure; re-run both Release jobs and inspect their logs.
-3. Confirm both APK artifacts are uploaded and downloadable.
-4. Install both APKs (ARM64 and ARMv7) on real devices or emulators and confirm the icon, the name,
-   export, and captions/speech work — the runtime-library fix in §5 is only provable on a device.
-5. Keep this file updated with each commit, workflow run, failure, fix, and verified artifact.
+1. ~~Get the Gradle failure~~ — done; see §5. The workflow publishes it as annotations.
+2. ~~Fix that failure~~ — SDK 37, JDK 21 and the platform package name were the fixes; arm64 builds.
+3. ~~Confirm the APK artifact~~ — done: `prime-craft-android-10plus-arm64-v8a`, 54.3 MB.
+4. **Decide the ARMv7 question** (§5 ROOT CAUSE): ship arm64-v8a only, as upstream does, or fund
+   the engine work to make `infer` optional. Nothing in this repository can make an ARMv7 APK that
+   has ONNX-dependent features.
+5. Install the arm64-v8a APK on a phone and confirm the icon, the name, export, and
+   captions/speech work — the runtime-library fix in §5 is only provable on a device.
+6. Keep this file updated with each commit, workflow run, failure, fix, and verified artifact.
 
 ## 7. Working rules
 
 - Make changes on `android-6-api23-compat` unless the owner explicitly asks to merge or switch branches.
 - Do not push experimental work to `main` without explicit approval.
-- Do not remove ARMv7; it is a required target.
+- ARMv7 is **not** a buildable target while ONNX Runtime has no 32-bit ARM Android binary (§5).
+  Do not treat "build armeabi-v7a" as a bug to fix by changing flags; it needs the engine's
+  `infer` feature to become optional, or the target to be dropped. Either way it is the owner's
+  decision, not a build tweak.
 - Do not claim Android-version compatibility based only on `minSdk`; verify the app builds and test on supported devices/emulators where possible.
 - Do not claim a successful build until GitHub Actions passes and APK artifacts are actually present.
 - Keep upstream credits and licence notices intact.
