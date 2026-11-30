@@ -63,24 +63,56 @@ Android 17 is not configured. The current workflow installs Android SDK platform
 
 ## 5. Latest verified Release build status
 
-**Builds are still failing.** No Release APK artifact has been verified yet.
+**No Release APK artifact has been verified yet.** The build now gets through the
+SDK install and the FFmpeg/sherpa steps on both ABIs; the Gradle/Rust build is
+what is still being worked through.
 
-- Run with the ARMv7 NDK runtime path fix: https://github.com/saksham123107-pixel/PRIME-CRAFT/actions/runs/46402337124
-  - ARMv7: FFmpeg ✅, sherpa-onnx runtime ✅ (the `libc++_shared.so` path fix works), **Build release APK ❌**.
-    The Gradle error was not captured; add `--stacktrace` to the Gradle call in the workflow to see it.
-  - ARM64: also ❌ on the same step.
-- Earlier run: https://github.com/saksham123107-pixel/PRIME-CRAFT/actions/runs/46400767501 (see git history).
-- GitHub Actions job logs are served from `productionresultssa30.blob.core.windows.net`, which is not
-  reachable from every environment. Annotations only report "Process completed with exit code 1", so the
-  Gradle failure has to be read from the run page itself.
+### The compile errors, and why they happened
 
-### Fixed but not yet seen passing in CI
+The failures were invisible at first: GitHub stores job logs on
+`productionresultssa30.blob.core.windows.net`, which is not reachable from every
+environment, and the only annotation was "Process completed with exit code 1".
+The workflow now writes Gradle's error lines to check-run annotations (served by
+`api.github.com`), which is how the causes below were read.
 
-- **ARMv7 would have shipped without its sherpa-onnx runtime.** `CargoNdkBuild` copied the runtime
-  libraries into a hard-coded `arm64-v8a/` folder and only when `arm64-v8a` was being built, so the
-  ARMv7 APK built with speech/caption support missing. It now uses the ABI the runtime directory is
-  named after (falling back to the single ABI being built). This would not have failed the build — it
-  would have crashed at runtime on speech features — so it needs a device or emulator check.
+1. **`RuntimeException: 9 issues were found when checking AAR metadata`.**
+   `compileSdk` had been lowered to 36, but AndroidX, Jetpack Compose and
+   Material 3 are compiled against 37 and the AAR metadata check refuses an app
+   that compiles against less. Fixed: `compileSdk = 37` again. **`targetSdk`
+   stays 36** — that is what decides runtime behaviour; `compileSdk` only has to
+   be new enough to read the dependencies' resources. `minSdk` stays 29.
+2. **The wrong conclusion that caused (1).** An earlier attempt ran
+   `sdkmanager "platforms;android-37"` and failed. The runner's own annotation
+   showed why: the image ships the platform as **`android-37.0`, `android-37.1`,
+   `android-37.2`** — a plain `platforms;android-37` does not exist as a package.
+   So platform 37 was never unavailable; the package name was wrong. Do not
+   "fix" a missing platform by lowering `compileSdk`.
+3. **Gradle ran on JDK 17 while the release workflow uses JDK 21.** AGP 9.2.1
+   and Gradle 9.5.1 are built for the newer JDK. Aligned to **JDK 21**.
+4. **`Process 'command .../cargo' finished with non-zero exit value 101`** — a
+   Rust compile error, reported by the same run. Its text was truncated by the
+   first version of the annotation; the widened annotation now prints rustc's
+   `error:` / `error[E…]` lines with context. **This is the next thing to read**
+   from the newest run's check-run annotations.
+5. The workflow runs on **`ubuntu-24.04`**, the image the release workflow uses.
+
+### How to read a failure without the job log
+
+```
+gh run list --branch main --limit 1
+gh api repos/saksham123107-pixel/PRIME-CRAFT/actions/runs/<run>/jobs \
+  --jq '.jobs[] | "\(.name) \(.status)/\(.conclusion)"'
+gh api repos/saksham123107-pixel/PRIME-CRAFT/check-runs/<job>/annotations \
+  --jq '.[] | select(.annotation_level=="failure") | .message'
+```
+
+### Fixed but not yet proven
+
+- **ARMv7 would have shipped without its sherpa-onnx runtime.** `CargoNdkBuild`
+  copied the runtime libraries into a hard-coded `arm64-v8a/` folder and only
+  when `arm64-v8a` was being built, so the 32-bit APK would have had no speech
+  runtime and crashed on captions/speech. It now uses the ABI the runtime
+  directory is named after. Only a device or emulator run proves it.
 
 ## 6. Immediate next engineering tasks
 
