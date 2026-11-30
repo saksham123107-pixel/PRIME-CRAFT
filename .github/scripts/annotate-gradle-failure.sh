@@ -34,24 +34,37 @@ emit() { # emit <title> <body-from-stdin>
 awk '/^\* What went wrong:/{f=1} /^\* Try:/{f=0} f' "$log" | head -n 40 \
   | emit "Gradle ($abi): what went wrong" || true
 
-# 2. rustc diagnostics: each error line, then the line that locates it and the
-#    snippet under it, stopping at the next Gradle section.
-awk '
-  /^error(\[E[0-9]+\])?:/ { printing = 1; n = 0 }
-  printing {
-    if ($0 ~ /^(FAILURE:|\* What went wrong|> |e: )/) { printing = 0; next }
-    if (n < 8) { print; n++ } else { printing = 0 }
-  }' "$log" | head -c 15000 | emit "Rust ($abi): compile errors" || true
+# 2. rustc diagnostics: tolerate indentation, since Gradle may prefix process
+#    output. Each error line, then the lines that locate and explain it.
+grep -nE '^[[:space:]]*error(\[E[0-9]+\])?: ' "$log" | head -n 10 | cut -d: -f1 \
+  | while IFS= read -r n; do
+      sed -n "${n},$((n + 7))p" "$log"
+      echo
+    done | head -c 15000 | emit "Rust ($abi): compile errors" || true
 
-# 3. Kotlin/Java compiler errors.
+# 3. cargo's own words: exit 101 is not always a compiler error (a build script,
+#    a linker, an ndk lookup). Take the region after the last cargo invocation,
+#    drop Gradle's stack frames, and keep what is left.
+awk '/cargoBuildRelease|cargo.?ndk/{last = NR} END {print last + 0}' "$log" > /dev/null 2>&1 || true
+start=$(grep -nE "cargoBuildRelease|cargo.?ndk|Compiling " "$log" | tail -n 1 | cut -d: -f1)
+if [ -n "${start:-}" ]; then
+  total=$(wc -l < "$log")
+  from=$((start - (total > 400 ? 400 : start) + 1))
+  [ "$from" -lt 1 ] && from=1
+  sed -n "${from},$((start + 120))p" "$log" \
+    | grep -vE '^[[:space:]]+at |^> Task |^Caused by: org\.gradle|^[[:space:]]*$|Download |^Note: |^Observed ' \
+    | tail -n 40 | head -c 15000 | emit "cargo ($abi): the failing region" || true
+fi
+
+# 4. Kotlin/Java compiler errors.
 grep -E '^(e: |[^ ]*\.(kt|java):[0-9]+: (error|warning):)' "$log" | head -n 40 \
   | emit "Kotlin/Java ($abi): compile errors" || true
 
-# 4. Which dependency demands which compileSdk.
+# 5. Which dependency demands which compileSdk.
 grep -E "requires libraries and applications|minCompileSdk|dependency '[^']+' requires" "$log" \
   | sort -u | head -n 20 | emit "AAR metadata ($abi)" || true
 
-# 5. Nothing matched above: the tail, so the annotation is not silently empty.
+# 6. Nothing matched above: the tail, so the annotation is not silently empty.
 if ! grep -qE '^(\* What went wrong:|error)' "$log"; then
   tail -c 6000 "$log" | emit "Gradle ($abi): log tail" || true
 fi
