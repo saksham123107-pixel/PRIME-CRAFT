@@ -65,7 +65,7 @@ fi
 
 # Linker diagnostics must be emitted separately: rustc's preceding link command
 # can be thousands of characters and otherwise hide the actual ld.lld message.
-grep -E 'ld\\.lld: error|undefined symbol|unable to find library|>>> referenced' "$log" \
+grep -E 'ld\.lld: error|undefined symbol|unable to find library|>>> referenced' "$log" \
   | cut -c1-240 | head -n 30 \
   | emit "Linker ($abi): diagnostics" || true
 
