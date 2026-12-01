@@ -5,9 +5,10 @@
 <h1 align="center">PRIME CRAFT</h1>
 
 <p align="center">
-  <b>PRIME CRAFT is an open-source video editor for Android, built on the CapCraft / Concat engine.</b><br>
-  Original project by <a href="https://github.com/jub0t">jub0t</a> and the Concat contributors.<br>
-  <b>Maintained and rebranded for Android 10+ by <a href="https://github.com/saksham123107-pixel">PRIMEx</a>.</b>
+  <b>A powerful, open-source video editor for Android.</b><br>
+  Create, edit and export videos with a multi-layer timeline, effects, transitions, captions and more.<br>
+  <b>Maintained by <a href="https://github.com/saksham123107-pixel">PRIMEx</a> · Built with Rust, Kotlin and Jetpack Compose.</b><br>
+  Based on the CapCraft / Concat project by <a href="https://github.com/jub0t">jub0t</a> and its contributors.
 </p>
 
 <p align="center">
@@ -16,6 +17,9 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/saksham123107-pixel/PRIME-CRAFT/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/saksham123107-pixel/PRIME-CRAFT?style=flat&logo=github"></a>
+  <a href="https://github.com/saksham123107-pixel/PRIME-CRAFT/issues"><img alt="GitHub issues" src="https://img.shields.io/github/issues/saksham123107-pixel/PRIME-CRAFT?style=flat"></a>
+  <a href="https://github.com/saksham123107-pixel/PRIME-CRAFT/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/saksham123107-pixel/PRIME-CRAFT?style=flat"></a>
   <img alt="Rust engine" src="https://img.shields.io/badge/engine-Rust-lightblue?style=flat&logo=rust&logoColor=white">
   <img alt="Kotlin and Jetpack Compose" src="https://img.shields.io/badge/UI-Kotlin%20%C2%B7%20Jetpack%20Compose-blue?style=flat">
   <img alt="Minimum: Android 10 (API 29)" src="https://img.shields.io/badge/min-Android%2010%20%28API%2029%29-blue?style=flat">
@@ -41,6 +45,22 @@
   <br>
   <sub>The editor: the preview, the transport row, a timeline with rows for text, stickers, effects and sound, and the tools.</sub>
 </p>
+
+<br>
+
+## About PRIME CRAFT
+
+PRIME CRAFT is a community-driven Android video-editing project focused on bringing a capable, timeline-based editing experience to mobile devices. It combines a native Rust media engine with a Kotlin and Jetpack Compose interface.
+
+**Highlights**
+- Multi-track timeline for video, audio, text, stickers and effects
+- Clip trimming, splitting, speed controls, keyframes and animations
+- Filters, colour adjustments, transitions and visual effects
+- Captions, subtitles, voice tools and sound effects
+- Export options for video, GIF and still images
+- ARM64 and ARMv7 build targets
+
+> **Project status:** Beta. Features and device compatibility are actively being developed. Check the build and release pages before installing; support for a particular Android version is not guaranteed until tested on that version.
 
 <br>
 
@@ -181,7 +201,7 @@ Build time dependencies:
 
 ## Maintainer and credits
 
-**PRIMEx** — [@saksham123107-pixel](https://github.com/saksham123107-pixel) maintains this fork, which is named PRIME CRAFT and supports Android 10+ (API 29+) on both ARM64 and 32-bit ARMv7 phones.
+**PRIMEx** — [@saksham123107-pixel](https://github.com/saksham123107-pixel) maintains this fork under the PRIME CRAFT name. The current main branch targets Android 10+ (API 29+) and builds for ARM64 and 32-bit ARMv7. Older Android compatibility work is tracked separately and should be treated as experimental until validated.
 
 CapCraft is based on the work of the original project maintainers, [jub0t](https://github.com/jub0t) and the Concat contributors. Their original work and applicable project licensing remain acknowledged; this fork does not claim authorship of the upstream project.
 
@@ -191,9 +211,3 @@ CapCraft is based on the work of the original project maintainers, [jub0t](https
 
 [AGPL-3.0-or-later](LICENSE). PRIME CRAFT is not affiliated with, endorsed by or connected to ByteDance or CapCut.
 
-<br>
-
-## Misc info for myself
-
-Try to use [semantic commit](https://kapeli.com/cheat_sheets/Semantic_Commits.docset/Contents/Resources/Documents/index)
-messages. Use `feat:` / `fix:` / `chore:` / `docs:` / etc.
