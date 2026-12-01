@@ -81,14 +81,14 @@ case "$target" in
       armv7-linux-androideabi) arch=(--arch=arm --cpu=armv7-a); clang_target=armv7a-linux-androideabi ;;
       x86_64-linux-android) arch=(--arch=x86_64 --disable-x86asm); clang_target=$target ;;
     esac
+    # FFmpeg android_camera requires libcamera2ndk (API 24+). Disable
+    # that optional input so the native binary can load on Android 6 (API 23).
     (cd "$build" && "$src/configure" "${common[@]}" \
       --target-os=android "${arch[@]}" \
       --sysroot="$ndk/toolchains/llvm/prebuilt/$host_tag/sysroot" \
       --cc="$bin/$clang_target$android_api-clang" \
       --cxx="$bin/$clang_target$android_api-clang++" \
       --ar="$bin/llvm-ar" --nm="$bin/llvm-nm" --ranlib="$bin/llvm-ranlib" --strip="$bin/llvm-strip" \
-      # FFmpeg android_camera requires libcamera2ndk (API 24+); keep the
-      # API 23+ binary loadable on Android 6 by disabling that optional input.
       --enable-jni --enable-mediacodec --disable-indev=android_camera \
       --extra-cflags="-fno-omit-frame-pointer" \
       --extra-ldflags="-Wl,-z,max-page-size=16384")
