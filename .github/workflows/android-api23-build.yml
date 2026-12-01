@@ -1,14 +1,21 @@
-name: PRIME CRAFT Android 10–16 release build
+name: PRIME CRAFT Android 6–16 release build
 
 on:
   push:
     branches:
       - android-6-api23-compat
       - main
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: prime-craft-android-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   android:
@@ -18,6 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - abi: arm64-v8a
@@ -33,6 +41,7 @@ jobs:
           distribution: temurin
           # What the release workflow uses, and what AGP 9 / Gradle 9 expect.
           java-version: "21"
+          cache: gradle
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
@@ -54,9 +63,9 @@ jobs:
           targets: ${{ matrix.rust_target }}
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --version 4.1.2 --locked
-      - name: Build FFmpeg for Android API 29
+      - name: Build FFmpeg for Android API 23
         working-directory: src
-        run: bash scripts/ffmpeg-mobile.sh ${{ matrix.rust_target }}
+        run: ANDROID_API=23 bash scripts/ffmpeg-mobile.sh ${{ matrix.rust_target }}
       - name: Fetch sherpa-onnx Android runtime
         working-directory: src
         run: bash scripts/sherpa-mobile.sh ${{ matrix.rust_target }}
@@ -78,7 +87,7 @@ jobs:
         # The job log and the artifact both sit on blob storage that is not
         # always reachable; annotations are served by the API, so the error is
         # copied into them verbatim (.github/scripts/annotate-gradle-failure.sh).
-        run: bash .github/scripts/annotate-gradle-failure.sh "$GITHUB_WORKSPACE/gradle-${{ matrix.abi }}.log" ${{ matrix.abi }}
+        run: bash .github/scripts/annotate-gradle-failure.sh "$GITHUB_WORKSPACE/gradle-${{ matrix.abi }}.log" ${{ matrix.abi }} || true
       - name: Show the Gradle failure in the summary
         if: failure()
         run: |
@@ -98,6 +107,6 @@ jobs:
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
-          name: prime-craft-android-10plus-${{ matrix.abi }}
+          name: prime-craft-android-6plus-${{ matrix.abi }}
           path: src/crates/capcraft-android/android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error

@@ -11,12 +11,12 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     match os.as_str() {
-        // MediaCodec through the NDK and the JNI it rides on. libatomic backs
-        // the lock-free counters FFmpeg uses on AArch64. Not camera2ndk: the
-        // only FFmpeg code that needs it is the android_camera input, which
-        // scripts/ffmpeg-mobile.sh configures out, and the library does not
-        // exist below API 24 -- linking it would put an API 24 dependency in
-        // an APK that must load on API 23.
+        // MediaCodec through the NDK and the JNI shim it rides on. libatomic
+        // backs the lock-free counters FFmpeg uses on AArch64. Not camera2ndk:
+        // the only FFmpeg code that needs it is the android_camera input, which
+        // scripts/ffmpeg-mobile.sh configures out, and the library exists only
+        // from API 24 -- linking it would put an API 24 dependency in an APK
+        // that must load on API 23.
         "android" => {
             for lib in ["z", "m", "atomic", "android", "mediandk"] {
                 println!("cargo:rustc-link-lib={lib}");
