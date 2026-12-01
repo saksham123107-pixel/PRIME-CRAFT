@@ -392,7 +392,17 @@ private fun SoundRow(
 ) {
     val context = LocalContext.current
     val cover by produceState<Bitmap?>(null, s.uri) {
-        value = withContext(Dispatchers.IO) { runCatching { context.contentResolver.loadThumbnail(s.uri, Size(120, 120), null) }.getOrNull() }
+        value = withContext(Dispatchers.IO) {
+            // loadThumbnail is API 29. Below it, a sound's cover is not drawn at all: the
+            // list is as usable without it, and the call throws rather than returning null.
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    context.contentResolver.loadThumbnail(s.uri, Size(120, 120), null)
+                } else {
+                    null
+                }
+            }.getOrNull()
+        }
     }
     Column(Modifier.fillMaxWidth().background(if (playing) Color(0xFF1E1E1E) else Color.Transparent)) {
         Row(
