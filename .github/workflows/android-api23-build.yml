@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - android-6-api23-compat
-      - android-api23-android6-16
       - main
   pull_request:
     branches:
@@ -14,6 +13,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: prime-craft-android-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   android:
     name: Build ${{ matrix.abi }}
@@ -22,6 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - abi: arm64-v8a
@@ -37,6 +41,7 @@ jobs:
           distribution: temurin
           # What the release workflow uses, and what AGP 9 / Gradle 9 expect.
           java-version: "21"
+          cache: gradle
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
@@ -82,7 +87,7 @@ jobs:
         # The job log and the artifact both sit on blob storage that is not
         # always reachable; annotations are served by the API, so the error is
         # copied into them verbatim (.github/scripts/annotate-gradle-failure.sh).
-        run: bash .github/scripts/annotate-gradle-failure.sh "$GITHUB_WORKSPACE/gradle-${{ matrix.abi }}.log" ${{ matrix.abi }}
+        run: bash .github/scripts/annotate-gradle-failure.sh "$GITHUB_WORKSPACE/gradle-${{ matrix.abi }}.log" ${{ matrix.abi }} || true
       - name: Show the Gradle failure in the summary
         if: failure()
         run: |

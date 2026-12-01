@@ -53,7 +53,7 @@ grep -nE '^[[:space:]]*error(\[E[0-9]+\])?: ' "$log" | head -n 10 | cut -d: -f1 
 #    a linker, an ndk lookup). Take the region after the last cargo invocation,
 #    drop Gradle's stack frames, and keep what is left.
 awk '/cargoBuildRelease|cargo.?ndk/{last = NR} END {print last + 0}' "$log" > /dev/null 2>&1 || true
-start=$(grep -nE "cargoBuildRelease|cargo.?ndk|Compiling " "$log" | tail -n 1 | cut -d: -f1)
+start=$(grep -nE "cargoBuildRelease|cargo.?ndk|Compiling " "$log" | tail -n 1 | cut -d: -f1 || true)
 if [ -n "${start:-}" ]; then
   total=$(wc -l < "$log")
   from=$((start - (total > 400 ? 400 : start) + 1))
