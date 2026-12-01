@@ -87,7 +87,9 @@ case "$target" in
       --cc="$bin/$clang_target$android_api-clang" \
       --cxx="$bin/$clang_target$android_api-clang++" \
       --ar="$bin/llvm-ar" --nm="$bin/llvm-nm" --ranlib="$bin/llvm-ranlib" --strip="$bin/llvm-strip" \
-      --enable-jni --enable-mediacodec \
+      # FFmpeg android_camera requires libcamera2ndk (API 24+); keep the
+      # API 23+ binary loadable on Android 6 by disabling that optional input.
+      --enable-jni --enable-mediacodec --disable-indev=android_camera \
       --extra-cflags="-fno-omit-frame-pointer" \
       --extra-ldflags="-Wl,-z,max-page-size=16384")
     ;;
