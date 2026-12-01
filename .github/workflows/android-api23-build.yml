@@ -121,7 +121,9 @@ jobs:
       # first ABI and added to by the next, so one job's failure does not hide
       # the other's APK.
       - name: Attach the APK to the release
-        if: startsWith(github.ref, 'refs/tags/v')
+        # On failure too: a job that cannot create its release must not hide the
+        # other ABI's APK, and whatever built is worth publishing.
+        if: always() && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
