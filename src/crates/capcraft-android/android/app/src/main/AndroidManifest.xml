@@ -13,6 +13,10 @@
     <!-- the music on the phone, listed in Sounds; refused, a file is chosen instead -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <!-- an export written to Pictures/PRIME CRAFT or Movies/PRIME CRAFT on Android 6-9, where a
+         MediaStore row is a file on shared storage rather than a scoped URI. Android 10 ignores
+         it: the app owns its own media there. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <!-- an export going on with the app in the background, its progress in a notification -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />

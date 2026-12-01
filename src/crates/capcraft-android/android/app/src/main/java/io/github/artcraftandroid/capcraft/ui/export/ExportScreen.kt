@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
@@ -69,6 +70,7 @@ import io.github.artcraftandroid.capcraft.ui.editor.EditorViewModel
 import io.github.artcraftandroid.capcraft.ui.editor.exportKbps
 import io.github.artcraftandroid.capcraft.ui.editor.exportResolutionOf
 import java.io.File
+import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -330,59 +332,111 @@ private fun open(context: Context, uri: Uri, gif: Boolean, photo: Boolean = fals
     }
 }
 
+
+/**
+ * Inserts a MediaStore row for [name] in a collection and opens it for writing.
+ *
+ * Android 10 (API 29) introduced RELATIVE_PATH, IS_PENDING and named volumes: a
+ * row is placed in a folder and filled before it is published, and the
+ * collection is addressed by volume. Before that a row is named by a file's
+ * absolute path, which the app writes itself, and the media scanner indexes it.
+ * Every one of those API 29 calls throws on an older phone, so the two paths
+ * cannot be expressed as one set of values.
+ *
+ * [mediaUriForVolume] is `MediaStore.Images.Media::getContentUri` or its Video
+ * counterpart: an API 29 method, referenced but only called on API 29 and up.
+ */
+private fun createEntry(
+    context: Context,
+    legacyCollection: Uri,
+    mediaUriForVolume: (String) -> Uri,
+    relativeDir: String,
+    name: String,
+    mime: String,
+): Pair<Uri, OutputStream>? = runCatching {
+    val resolver = context.contentResolver
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, relativeDir)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(mediaUriForVolume(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
+            ?: return@runCatching null
+        val out = resolver.openOutputStream(uri) ?: return@runCatching null
+        uri to out
+    } else {
+        @Suppress("DEPRECATION")
+        val dir = File(Environment.getExternalStoragePublicDirectory(relativeDir), "PRIME CRAFT")
+            .apply { mkdirs() }
+        val file = File(dir, name)
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            @Suppress("DEPRECATION")
+            put(MediaStore.MediaColumns.DATA, file.absolutePath)
+        }
+        val uri = resolver.insert(legacyCollection, values) ?: return@runCatching null
+        val out = resolver.openOutputStream(uri) ?: return@runCatching null
+        uri to out
+    }
+}.getOrNull()
+
+/** Marks a row written through [createEntry] as finished. */
+private fun publishEntry(context: Context, uri: Uri) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+    runCatching {
+        context.contentResolver.update(uri, ContentValues().apply {
+            put(MediaStore.MediaColumns.IS_PENDING, 0)
+        }, null, null)
+    }
+}
+
 /** Saves a still as a JPEG in Pictures/CapCraft. */
 private fun publishPhoto(context: Context, picture: Bitmap): Uri? = runCatching {
     val name = "PRIME_CRAFT_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".jpg"
-    val values = ContentValues().apply {
-        put(MediaStore.Images.Media.DISPLAY_NAME, name)
-        put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-        put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/PRIME CRAFT")
-        put(MediaStore.Images.Media.IS_PENDING, 1)
-    }
-    val resolver = context.contentResolver
-    val uri = resolver.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
-        ?: return@runCatching null
-    resolver.openOutputStream(uri)?.use { out -> picture.compress(Bitmap.CompressFormat.JPEG, 95, out) }
-    values.clear()
-    values.put(MediaStore.Images.Media.IS_PENDING, 0)
-    resolver.update(uri, values, null, null)
+    val (uri, out) = createEntry(
+        context,
+        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+        MediaStore.Images.Media::getContentUri,
+        Environment.DIRECTORY_PICTURES,
+        name,
+        "image/jpeg",
+    ) ?: return@runCatching null
+    out.use { picture.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+    publishEntry(context, uri)
     uri
 }.getOrNull()
 
 /** Copies a finished GIF into Pictures/CapCraft and deletes the cache copy. */
 private fun publishGif(context: Context, file: File): Uri? = runCatching {
-    val values = ContentValues().apply {
-        put(MediaStore.Images.Media.DISPLAY_NAME, file.name)
-        put(MediaStore.Images.Media.MIME_TYPE, "image/gif")
-        put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/PRIME CRAFT")
-        put(MediaStore.Images.Media.IS_PENDING, 1)
-    }
-    val resolver = context.contentResolver
-    val uri = resolver.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
-        ?: return@runCatching null
-    resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out, 1 shl 16) } }
-    values.clear()
-    values.put(MediaStore.Images.Media.IS_PENDING, 0)
-    resolver.update(uri, values, null, null)
+    val (uri, out) = createEntry(
+        context,
+        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+        MediaStore.Images.Media::getContentUri,
+        Environment.DIRECTORY_PICTURES,
+        file.name,
+        "image/gif",
+    ) ?: return@runCatching null
+    out.use { dest -> file.inputStream().use { it.copyTo(dest, 1 shl 16) } }
+    publishEntry(context, uri)
     file.delete()
     uri
 }.getOrNull()
 
 /** Copies the finished file into Movies/CapCraft and deletes the cache copy. */
 private fun publish(context: Context, file: File): Uri? = runCatching {
-    val values = ContentValues().apply {
-        put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
-        put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-        put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/PRIME CRAFT")
-        put(MediaStore.Video.Media.IS_PENDING, 1)
-    }
-    val resolver = context.contentResolver
-    val uri = resolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
-        ?: return@runCatching null
-    resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out, 1 shl 16) } }
-    values.clear()
-    values.put(MediaStore.Video.Media.IS_PENDING, 0)
-    resolver.update(uri, values, null, null)
+    val (uri, out) = createEntry(
+        context,
+        MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+        MediaStore.Video.Media::getContentUri,
+        Environment.DIRECTORY_MOVIES,
+        file.name,
+        "video/mp4",
+    ) ?: return@runCatching null
+    out.use { dest -> file.inputStream().use { it.copyTo(dest, 1 shl 16) } }
+    publishEntry(context, uri)
     file.delete()
     uri
 }.getOrNull()
