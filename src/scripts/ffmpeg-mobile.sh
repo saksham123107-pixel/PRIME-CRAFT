@@ -73,6 +73,11 @@ case "$target" in
     host_tag=$(ls "$ndk/toolchains/llvm/prebuilt" | head -1)
     bin=$ndk/toolchains/llvm/prebuilt/$host_tag/bin
     echo "Building FFmpeg $version for $target with NDK at $ndk (API $android_api)"
+    # android_camera is FFmpeg 4.1's NDK camera input: it needs libcamera2ndk,
+    # which exists only from API 24. Nothing in the app uses it (footage comes
+    # from MediaStore, capture from the Kotlin camera intent), and it is not
+    # enabled below, so the archives never reference that library -- which is
+    # why crates/concat-media/build.rs does not link it either.
     # The x86_64 build is the one CI's emulators can run, never shipped:
     # FFmpeg's hand-written assembly is left out there, so the build needs
     # no assembler, and its speed is nobody's concern.
