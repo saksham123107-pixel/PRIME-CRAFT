@@ -61,6 +61,7 @@ import io.github.artcraftandroid.capcraft.engine.Media
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.clock
 import io.github.artcraftandroid.capcraft.engine.intoBitmap
+import io.github.artcraftandroid.capcraft.engine.userMessage
 import io.github.artcraftandroid.capcraft.ui.Glyph
 import io.github.artcraftandroid.capcraft.ui.LucideIcons
 import io.github.artcraftandroid.capcraft.ui.MaterialIcons
@@ -255,6 +256,33 @@ fun resolutionLabel(short: Int): String = when {
     else -> "${short}P"
 }
 
+
+/**
+ * What the preview has to draw: the last frame that was made, and the last failure.
+ *
+ * A failure is kept rather than swallowed. `rememberFrames` used to `runCatching` every frame and
+ * render nothing, so a decoder that could not open a file, a codec the phone lacks, a renderer that
+ * could not start and an empty timeline all looked the same: a black rectangle with no explanation.
+ * The last good frame stays on screen through a failure, and the reason is shown over it.
+ */
+internal class PreviewState {
+    var image by mutableStateOf<ImageBitmap?>(null)
+    var failure by mutableStateOf<String?>(null)
+
+    /** Records a failure and the log line that goes with it, once per distinct message. */
+    fun failed(where: String, error: Throwable?) {
+        val text = if (error == null) where else "$where\n" + error.userMessage.trim()
+        if (text != failure) android.util.Log.w("PrimeCraft", "preview frame failed: $text", error)
+        failure = text
+    }
+
+    /** A frame was made: it replaces the old one, and the failure, if any, is gone. */
+    fun drew(bitmap: Bitmap) {
+        image = bitmap.asImageBitmap()
+        failure = null
+    }
+}
+
 /**
  * The composited frame at the playhead. While paused, every playhead or edit change asks for a new
  * frame (the newest wins); while playing, each frame of the timeline is drawn once, when the display reaches it.
@@ -276,13 +304,32 @@ fun Preview(vm: EditorViewModel, modifier: Modifier) {
         val cap = min(1f, 1080f / min(shownW, shownH).coerceAtLeast(1f))
         val frameW = ((shownW * cap).roundToInt() / 2 * 2).coerceAtLeast(2)
         val frameH = ((shownH * cap).roundToInt() / 2 * 2).coerceAtLeast(2)
-        val image = rememberFrames(vm, frameW, frameH)
+        // Starts the frame loop; Preview draws vm.preview.image as it changes.
+        rememberFrames(vm, frameW, frameH)
         Box(
             Modifier
                 .size(with(density) { shownW.toDp() }, with(density) { shownH.toDp() })
                 .background(Color.Black),
         ) {
-            image?.let { Image(it, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize()) }
+            vm.preview.image?.let { Image(it, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize()) }
+            vm.preview.failure?.let { why ->
+                // Over the last frame that did work, or over the black there is instead: the reason
+                // the picture stopped, in the app, where a screen recording of the bug can show it.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color(0xFF000000).copy(alpha = if (vm.preview.image == null) 0.92f else 0.72f))
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        why,
+                        color = Color(0xFFFF8A80),
+                        fontSize = 11.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                }
+            }
             // while drawing, the finger draws on the frame instead of moving what is on it
             // the eyedropper's tap goes to the picture, not into a stroke
             if (vm.panel == Panel.Draw && vm.pickColor == null) {
@@ -345,8 +392,8 @@ private class FrameBuffers {
 }
 
 @Composable
-private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageBitmap? {
-    var image by remember { mutableStateOf<ImageBitmap?>(null) }
+private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int) {
+    val state = vm.preview
     val buffers = remember { FrameBuffers() }
     val meter = remember { ScrubMeter() }
     val session = vm.session
@@ -363,9 +410,13 @@ private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageB
             fun timeOf(frame: Long) = (4 * frame + 1) * den * 1_000_000L / (4 * num)
             suspend fun make(frame: Long): Bitmap? {
                 val pic = withContext(Threads.preview) {
-                    runCatching { s.frame(timeOf(frame), width.toUInt(), height.toUInt(), Motion.PLAYING) }.getOrNull()
-                } ?: return null
-                val b = pic.intoBitmap(buffers.take()) ?: return null
+                    runCatching { s.frame(timeOf(frame), width.toUInt(), height.toUInt(), Motion.PLAYING) }
+                }.getOrElse { state.failed("Frame at ${timeOf(frame) / 1000} ms", it); return null }
+                val b = pic.intoBitmap(buffers.take())
+                if (b == null) {
+                    state.failed("Frame at ${timeOf(frame) / 1000} ms could not be turned into a bitmap", null)
+                    return null
+                }
                 buffers.put(b)
                 return b
             }
@@ -385,7 +436,7 @@ private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageB
                     if (frame == shown) continue
                     if (shown >= 0 && frame > shown + 1) skipped += frame - shown - 1
                     val b = (if (frame == readyFrame) ready else null) ?: make(frame) ?: break
-                    image = b.asImageBitmap()
+                    state.drew(b)
                     shown = frame
                     frames++
                     val now = System.nanoTime()
@@ -403,13 +454,17 @@ private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageB
             suspend fun show(at: Long, motion: Motion) {
                 val started = System.nanoTime()
                 val pic = withContext(Threads.preview) {
-                    runCatching { s.frame(at, width.toUInt(), height.toUInt(), motion) }.getOrNull()
-                } ?: return
+                    runCatching { s.frame(at, width.toUInt(), height.toUInt(), motion) }
+                }.getOrElse { state.failed("Frame at ${at / 1000} ms", it); return }
                 if (motion == Motion.SCRUBBING) meter.add(started)
-                val b = pic.intoBitmap(buffers.take()) ?: return
+                val b = pic.intoBitmap(buffers.take())
+                if (b == null) {
+                    state.failed("Frame at ${at / 1000} ms could not be turned into a bitmap", null)
+                    return
+                }
                 buffers.put(b)
                 vm.lastFrame = b
-                image = b.asImageBitmap()
+                state.drew(b)
             }
             var rest: Job? = null
             // every frame made is shown, and the next is made for wherever the playhead is by then:
@@ -433,7 +488,6 @@ private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageB
             }
         }
     }
-    return image
 }
 
 @Composable
