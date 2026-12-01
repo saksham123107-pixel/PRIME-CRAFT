@@ -265,7 +265,7 @@ fun resolutionLabel(short: Int): String = when {
  * could not start and an empty timeline all looked the same: a black rectangle with no explanation.
  * The last good frame stays on screen through a failure, and the reason is shown over it.
  */
-internal class PreviewState {
+class PreviewState {
     var image by mutableStateOf<ImageBitmap?>(null)
     var failure by mutableStateOf<String?>(null)
 
