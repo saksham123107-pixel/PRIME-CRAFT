@@ -32,13 +32,13 @@ log=$plain
 
 emit() { # emit <title> <body-from-stdin>
   local title=$1 body
-  body=$(head -c 20000 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+  body=$(head -c 3600 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
   [ -n "${body// /}" ] || return 0
   echo "::error title=$title::${body}"
 }
 
 # 1. Gradle's account of the failure, with its Caused by chain.
-awk '/^\* What went wrong:/{f=1} /^\* Try:/{f=0} f' "$log" | head -n 40 \
+awk '/^\* What went wrong:/{f=1} /^\* Try:/{f=0} f' "$log" | head -n 40 | cut -c1-300 \
   | emit "Gradle ($abi): what went wrong" || true
 
 # 2. rustc diagnostics: tolerate indentation, since Gradle may prefix process
@@ -47,7 +47,7 @@ grep -nE '^[[:space:]]*error(\[E[0-9]+\])?: ' "$log" | head -n 10 | cut -d: -f1 
   | while IFS= read -r n; do
       sed -n "${n},$((n + 7))p" "$log"
       echo
-    done | head -c 15000 | emit "Rust ($abi): compile errors" || true
+    done | cut -c1-300 | head -c 15000 | emit "Rust ($abi): compile errors" || true
 
 # 3. cargo's own words: exit 101 is not always a compiler error (a build script,
 #    a linker, an ndk lookup). Take the region after the last cargo invocation,
@@ -60,8 +60,14 @@ if [ -n "${start:-}" ]; then
   [ "$from" -lt 1 ] && from=1
   sed -n "${from},$((start + 120))p" "$log" \
     | grep -vE '^[[:space:]]+at |^> Task |^Caused by: org\.gradle|^[[:space:]]*$|Download |^Note: |^Observed ' \
-    | tail -n 40 | head -c 15000 | emit "cargo ($abi): the failing region" || true
+    | tail -n 40 | cut -c1-300 | head -c 15000 | emit "cargo ($abi): the failing region" || true
 fi
+
+# Linker diagnostics must be emitted separately: rustc's preceding link command
+# can be thousands of characters and otherwise hide the actual ld.lld message.
+grep -E 'ld\\.lld: error|undefined symbol|unable to find library|>>> referenced' "$log" \
+  | cut -c1-240 | head -n 30 \
+  | emit "Linker ($abi): diagnostics" || true
 
 # 4. Kotlin/Java compiler errors.
 grep -E '^(e: |[^ ]*\.(kt|java):[0-9]+: (error|warning):)' "$log" | head -n 40 \
