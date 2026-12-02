@@ -15,15 +15,19 @@
 
 Prepare a working Android Release APK for PRIME CRAFT with:
 
-- Minimum supported Android: **Android 10 (API 29)**.
-- Target SDK: **Android 16 (API 36)**.
+- Minimum supported Android: **Android 6.0 (API 23)** — lowered from API 29 on
+  the `android-api23-android6-16` line, which is what every build since uses.
+- Target/compile SDK: **Android 16 (API 36)**; the workflow compiles against
+  SDK 37 (see §5).
 - Architectures: **ARMv7 (armeabi-v7a) and ARM64 (arm64-v8a)**.
 - App display name: **PRIME CRAFT**, with the owner's logo as the app icon.
 - Build and verify both architecture-specific Release APKs in GitHub Actions before calling the build successful.
 
 Android 17 is not configured. The current workflow installs Android SDK platform 36; earlier attempts to install platform 37 failed because it was unavailable in that runner environment.
 
-**Do not describe the app as Android 6 compatible.** The branch is still named `android-6-api23-compat` for history, but the minimum is API 29 (see §5).
+The app **is** Android 6.0+ (API 23): `minSdk` is 23, FFmpeg is built with
+`ANDROID_API=23`, and the native camera (camera2ndk) is dropped below API 24
+because the NDK exposes it only from 24. Both ABIs build and pass in CI.
 
 ## 3. Work completed on the working branch
 
@@ -62,6 +66,54 @@ Android 17 is not configured. The current workflow installs Android SDK platform
 - **Attribution:** `NOTICE` now credits the icon as PRIME CRAFT's own artwork.
 
 ## 5. Latest verified Release build status
+
+### v0.0.5-beta — the two reported preview bugs, fixed (2026-12-02)
+
+Download: <https://github.com/saksham123107-pixel/PRIME-CRAFT/releases/latest>
+(assets `prime-craft-v0.0.5-beta-arm64-v8a.apk`, 96,584,691 B, and
+`…-armeabi-v7a.apk`, 81,610,266 B; anonymous 302 confirmed). Build run
+[`46874450744`](https://github.com/saksham123107-pixel/PRIME-CRAFT/actions/runs/46874450744):
+**both ABIs green, both signed with the release keystore** (`Configure release
+signing: success`, `Check the APK's signature: success` in each job).
+
+**Bug 1 — the preview went black when an adjustment layer was added.**
+`WgpuCompositor::render` answered any frame it failed with black *and* set
+`dead`, and a dead compositor answers black for good. Nothing on the phone
+replaced it: `Monitor` keeps one compositor for every frame the editor shows.
+An adjustment layer is the first edit that makes the monitor draw the picture
+*through a shader pass*, so the first frame the driver refused blacked every
+frame after it — permanently, even after undoing the layer. Fixed three ways:
+
+- `gpu.rs`: a frame that fails **with treatments on it** is drawn again
+  without them on the same device, so a refused pass costs the look, not the
+  picture. A successful retry sets `treatments_unavailable`, so that device is
+  not asked for treatments again (no device churn per frame).
+- Only a frame still undrawable **without** its treatments marks the device
+  lost.
+- `PreviewSources::pixels` returns `Err` for a refused frame instead of
+  black-as-pixels, so a failed draw is not shown as a black timeline.
+
+**Bug 2 — the preview lagged once an effect was added.** Every preview frame
+drew each live treatment as three full-frame passes, under a finger or not.
+`concat_export::Preview::{True, Light}` now separates them: `FrameSpec.preview`
+asks for `Light` on `Motion::Scrubbing` (no treatment passes, no backdrops
+behind the bars, no packaged-transition round trip) and `True` for `Still` and
+`Playing`. The exact frame still arrives when the playhead rests.
+
+**The published APK was debug-signed.** `android-api23-build.yml` — the
+workflow behind the release page — never passed the `CAPCRAFT_KEYSTORE*`
+secrets, so Gradle silently used the debug key. It now validates all four,
+exports them through `GITHUB_ENV`, fails a tag build rather than publish a
+debug-signed APK, and verifies the result with `apksigner`. A pull request,
+which cannot see secrets, builds unsigned. A tag build also takes its version
+from the tag and fails if it disagrees with `gradle.properties`.
+
+**The release step no longer publishes nothing.** It used to run
+`if: always()` and create the release before checking for an APK, so a failed
+build left an empty release at `/releases/latest`, above the last working one.
+The check comes first now.
+
+### Earlier verified build (Android 10+, superseded)
 
 **arm64-v8a: BUILT AND VERIFIED.** Run
 [`46412097670`](https://github.com/saksham123107-pixel/PRIME-CRAFT/actions/runs/46412097670)
@@ -107,8 +159,15 @@ error: ort-sys@2.0.0-rc.13: no prebuilt binaries available for target armv7-linu
 error: build script logged errors
 ```
 
-**ONNX Runtime publishes no 32-bit ARM Android binary.** `ort`/`ort-sys` ships
-prebuilt runtime for arm64-v8a, x86_64 and x86 on Android — not armeabi-v7a.
+**SOLVED — ARMv7 builds.** ONNX Runtime publishes no 32-bit ARM Android binary
+(prebuilt runtime for arm64-v8a, x86_64 and x86 only), so `ort-sys` could not
+link for `armv7-linux-androideabi`. Fixed by building ONNX Runtime through
+`load-dynamic` (commit `c3eb54f`): the runtime library is loaded at run time, so
+linking no longer needs the missing static lib. `armeabi-v7a` has built and
+passed in every run since, including `v0.0.5-beta`. Those phones get the app
+without the ONNX-backed features.
+
+The note below is kept as the record of how the failure was found.
 `concat-vision` uses it behind the `infer` feature for remove-background,
 AutoCut and similar; `concat-host` turns `infer` on unconditionally, so every
 build needs ONNX Runtime.

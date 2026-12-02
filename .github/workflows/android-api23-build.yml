@@ -207,7 +207,16 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           tag="${GITHUB_REF_NAME}"
+          # Nothing built is not a release. Creating one here regardless would
+          # put an empty release page at /releases/latest, above the last
+          # working one, and every "download" link would land on it.
+          apks=(src/crates/capcraft-android/android/app/build/outputs/apk/release/*.apk)
+          if [ ! -e "${apks[0]}" ]; then
+            echo "::error title=No APK to publish::the build produced no APK, so no release is created or changed. The previous release is left as it was."
+            exit 1
+          fi
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
             || gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag \
                  --title "PRIME CRAFT $tag" \
@@ -219,7 +228,7 @@ jobs:
           | \`prime-craft-$tag-armeabi-v7a.apk\` | 32-bit ARM — older phones; no ONNX features |
 
           Install the arm64-v8a APK unless the phone is 32-bit only. Enable \"install unknown apps\" for the browser or file manager you download with."
-          for apk in src/crates/capcraft-android/android/app/build/outputs/apk/release/*.apk; do
+          for apk in "${apks[@]}"; do
             cp "$apk" "prime-craft-$tag-${{ matrix.abi }}.apk"
             gh release upload "$tag" "prime-craft-$tag-${{ matrix.abi }}.apk" --repo "$GITHUB_REPOSITORY" --clobber
           done
