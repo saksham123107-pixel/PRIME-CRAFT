@@ -88,3 +88,12 @@ jobs:
             printf '::error title=The renderer'"'"'s tests failed::%s\n' "$(cat /tmp/why)"
             exit 1
           fi
+          # Green says the suite passed; this says which of the guard's tests
+          # were among the ones that did, so a later change that deletes one
+          # cannot look like a pass.
+          {
+            grep -E '^test result:' /tmp/test.log
+            grep -E '^test gpu::tests::(a_treatment_whose_pass_is_refused_is_drawn_without_it|a_grade_that_changes_nothing_is_still_the_look|a_treatment_that_draws_is_kept)' /tmp/test.log
+          } | sed 's/^ *//' | sed 's/%/%25/g' | paste -sd'\n' - \
+            | sed ':a;N;$!ba;s/\n/%0A/g' > /tmp/did
+          printf '::notice title=The renderer'"'"'s tests::%s\n' "$(cat /tmp/did)"
