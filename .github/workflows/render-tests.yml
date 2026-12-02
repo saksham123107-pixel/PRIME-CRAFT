@@ -62,9 +62,11 @@ jobs:
           # The log of a failed run lives on a host that is not always
           # reachable from a review, so a failure says why in the summary,
           # where it can be read.
-          # A failing test on a machine with an adapter is a real failure;
-          # without one the suite skips itself and must still be looked at.
-          if ! cargo test -p concat-render --no-fail-fast -- --test-threads 4 2>&1 | tee /tmp/test.log; then
+          # One thread: the suite makes a GPU device per test, and the
+          # software Vulkan driver CI installs segfaults with several of
+          # them alive at once. Serial is slower and it is the difference
+          # between a result and a crash.
+          if ! cargo test -p concat-render --no-fail-fast -- --test-threads 1 2>&1 | tee /tmp/test.log; then
             {
               echo '### The renderer'"'"'s tests failed'
               echo '```'
