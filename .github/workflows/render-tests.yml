@@ -1,0 +1,55 @@
+name: Render tests
+
+# The renderer's own tests, run where they cost nothing to set up: no
+# FFmpeg, no Android SDK, no NDK. The unit tests of `concat-render` are
+# pure Rust over pure-Rust dev-dependencies, so what they prove here is
+# what a phone would run. Until this existed, no workflow compiled them at
+# all - `cargo build` for the APK builds the tests' subject and never the
+# tests - so an assertion about the preview could be broken for weeks
+# without anything saying so.
+#
+# A test that needs an adapter skips itself; CI installs the software
+# Vulkan driver so the compositor's own tests run rather than skip.
+
+on:
+  pull_request:
+    paths:
+      - 'src/crates/concat-render/**'
+      - 'src/crates/concat-core/**'
+      - '.github/workflows/render-tests.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'src/crates/concat-render/**'
+      - 'src/crates/concat-core/**'
+      - '.github/workflows/render-tests.yml'
+
+concurrency:
+  group: render-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the software Vulkan driver
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
+
+      - name: Run the renderer's tests
+        env:
+          # A machine whose jobs are meant to check the renderer has no
+          # adapter only when something is wrong: say so rather than skip.
+          CONCAT_REQUIRE_GPU: '1'
+        run: |
+          set -euo pipefail
+          cd src
+          cargo test -p concat-render --no-fail-fast
