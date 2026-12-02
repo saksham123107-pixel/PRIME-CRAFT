@@ -879,6 +879,15 @@ pub struct WgpuCompositor {
     /// and does not make a dead device for every frame that follows.
     /// See [`WgpuCompositor::untreated`].
     treatments_unavailable: bool,
+    /// Set by the last [`WgpuCompositor::prepare`] when it laid a treatment
+    /// down whose passes were not going to put a picture in their place:
+    /// [`WgpuCompositor::run_passes`] handed its own input straight back,
+    /// which is what it does when the driver refused a pass's pipeline. A
+    /// frame drawn from that is not the picture the timeline describes - it
+    /// is the stack beneath the layer with the layer's grade missing - so the
+    /// caller draws it without the treatment rather than show it as though it
+    /// were the look. See [`Compositor::render`].
+    treatment_blank: bool,
 }
 
 impl WgpuCompositor {
@@ -1537,6 +1546,7 @@ impl WgpuCompositor {
             work,
             uncaught: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             treatments_unavailable: false,
+            treatment_blank: false,
         }
     }
 
@@ -1622,6 +1632,7 @@ impl WgpuCompositor {
         self.see_through = plan.see_through();
         self.used.values_mut().for_each(|used| *used = 0);
         self.composites += 1;
+        self.treatment_blank = false;
         let (width, height) = (plan.width, plan.height);
         let seconds = plan.seconds();
         let mut treatments: Vec<&PlannedTreatment> = plan.treatments.iter().collect();
@@ -1656,6 +1667,25 @@ impl WgpuCompositor {
                 seconds,
                 [treatment.clip_start, treatment.clip_length],
             );
+            // A treatment whose passes put nothing in their place is not the
+            // look, it is the stack under it: `run_passes` answers the input
+            // it was given when the driver refuses a pass's pipeline, so the
+            // frame that comes out is the picture with the layer's grade
+            // silently missing - the frame a preview showed past the end of a
+            // drag, where the drag's own light frame ran no passes at all and
+            // the frame at rest was the first to ask the driver to run one.
+            // Saying so here is what lets the caller draw it without the
+            // treatment instead - the picture, plainly - rather than hand a
+            // frame to the screen that the timeline never described.
+            if treated == below {
+                self.treatment_blank = true;
+                log::warn!(
+                    "GPU composite at {:.3}s: a treatment on track {} put nothing in its \
+                     place; the frame is drawn without it",
+                    plan.seconds(),
+                    treatment.track
+                );
+            }
             ground = Some(if strength >= 1.0 {
                 treated
             } else {
@@ -1918,6 +1948,29 @@ impl WgpuCompositor {
         if self.dead {
             return None;
         }
+        let texture = self.texture_of_plan(plan)?;
+        if !self.treatment_blank {
+            return Some(texture);
+        }
+        // The frame the timeline describes has a grade on it that this device
+        // did not put there. Better the picture plainly than a frame the
+        // timeline never described: draw it again as the stack under the
+        // treatment, which is what a drag already shows and what `untreated`
+        // does for the read-back path. No pixel leaves the GPU to find out.
+        let mut plain = plan.clone();
+        plain.treatments.clear();
+        self.treatment_blank = false;
+        log::warn!(
+            "GPU preview at {:.3}s: a treatment put nothing in its place; \
+             drawing the frame without it",
+            plain.seconds()
+        );
+        self.texture_of_plan(&plain)
+    }
+
+    /// [`WgpuCompositor::render_texture`] as it draws a plan, once: the ring's
+    /// next texture, with whatever treatment the plan carries on it.
+    fn texture_of_plan(&mut self, plan: &FramePlan) -> Option<wgpu::Texture> {
         let (draws, vertices) = self.prepare(plan);
         self.write_vertices(&vertices);
         let (canvas, canvas_texture, canvas_view) = self.canvas(plan.width, plan.height);
@@ -3721,10 +3774,11 @@ impl Compositor for WgpuCompositor {
         let (draws, vertices) = self.prepare(&tried);
         self.write_vertices(&vertices);
         let frame = self.render_and_read(tried.width, tried.height, &draws, clear_of(tried.canvas));
+        let blank = self.treatment_blank;
         let refused = pollster::block_on(validation.pop());
         let exhausted = pollster::block_on(memory.pop());
         let errors = [exhausted, refused].into_iter().flatten();
-        let mut failed = frame.is_none();
+        let mut failed = frame.is_none() || blank;
         for error in errors {
             log::error!(
                 "GPU composite at {:.3}s failed: {error}",

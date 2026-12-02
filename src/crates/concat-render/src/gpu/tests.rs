@@ -2514,3 +2514,74 @@ fn a_background_is_wiped_with_its_picture() {
         "the edge is the picture's"
     );
 }
+
+/// The frame a treatment lays down, with the footage under it graded to a
+/// known colour, so what the treatment did is what the pixel says.
+fn treated_plan(width: u32, height: u32, effects: Vec<ShaderPass>) -> FramePlan {
+    let mut plan = plan(width, height, vec![layer(solid(width, height, [0, 200, 0, 255]))]);
+    plan.treatments = vec![PlannedTreatment {
+        track: 1,
+        effects,
+        strength: 1.0,
+        clip_start: 0.0,
+        clip_length: 2.0,
+    }];
+    plan
+}
+
+/// A treatment whose passes the driver refuses leaves the stack under it in
+/// its place. That is not the picture the timeline describes - the grade is
+/// missing - so the monitor draws the frame without the treatment rather
+/// than hand out a frame the timeline never had. And it costs the look, not
+/// the device: the compositor is still good for the next frame.
+///
+/// This is the shape of the black preview past the end of a drag: a drag
+/// asks for the light frame, which runs no treatment passes at all, and the
+/// frame at rest is the first one to ask the driver to run the layer's pass.
+#[test]
+fn a_treatment_that_draws_nothing_is_drawn_without_the_treatment() {
+    let Some(mut gpu) = gpu() else { return };
+    let mut broken = package("test.blank", INVERT, "", &[], 1.0);
+    broken.key = "test.blank@1#garbage".to_owned();
+    broken.source = Arc::from("this is not a shader");
+    let plan = treated_plan(8, 8, vec![broken.clone()]);
+
+    // Whatever route the frame takes, the footage under the layer is what is
+    // shown: never black, and never a frame with a grade silently missing
+    // that says it has one.
+    let readback = gpu.render(&plan);
+    assert_eq!(
+        readback.pixel(4, 4),
+        Some([0, 200, 0, 255]),
+        "the read-back path draws the footage, not black"
+    );
+    let Some(texture) = gpu.render_texture(&plan) else {
+        panic!("the device is still good");
+    };
+    assert_eq!((texture.width(), texture.height()), (8, 8));
+    assert!(!gpu.is_dead(), "a refused pass does not take the device down");
+    assert!(
+        !gpu.treatment_blank,
+        "the second draw is the plain one, and is not itself flagged"
+    );
+}
+
+/// A treatment that does draw is left alone: the guard must not quietly drop
+/// a working grade, which would be a worse bug than the one it fixes.
+#[test]
+fn a_treatment_that_draws_is_kept() {
+    let Some(mut gpu) = gpu() else { return };
+    let plan = treated_plan(8, 8, vec![package("test.trial", INVERT, "", &[], 1.0)]);
+    let frame = gpu.render(&plan);
+    assert_eq!(
+        frame.pixel(1, 1),
+        Some([255, 55, 255, 255]),
+        "the invert ran over the green"
+    );
+    assert!(!gpu.treatment_blank);
+    let Some(texture) = gpu.render_texture(&plan) else {
+        panic!("drawn");
+    };
+    assert_eq!((texture.width(), texture.height()), (8, 8));
+    assert!(!gpu.treatment_blank, "a working grade is not flagged");
+}
