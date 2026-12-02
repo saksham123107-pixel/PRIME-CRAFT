@@ -62,7 +62,9 @@ jobs:
           # The log of a failed run lives on a host that is not always
           # reachable from a review, so a failure says why in the summary,
           # where it can be read.
-          if ! cargo test -p concat-render --no-fail-fast 2>&1 | tee /tmp/test.log; then
+          # A failing test on a machine with an adapter is a real failure;
+          # without one the suite skips itself and must still be looked at.
+          if ! cargo test -p concat-render --no-fail-fast -- --test-threads 4 2>&1 | tee /tmp/test.log; then
             {
               echo '### The renderer'"'"'s tests failed'
               echo '```'
@@ -73,9 +75,17 @@ jobs:
             # A run's log lives on a host that is not reachable from every
             # review, but annotations come back through the API. Say why here
             # too, a line at a time, so a failure can be read and acted on.
-            # Patterns drift with the compiler's wording; the tail does not.
+            # Ten is all a run keeps, and it keeps the first ten, so send
+            # only what identifies the failure: the test that panicked, what
+            # it asserted, and the totals.
             while IFS= read -r line; do
-              printf '::error title=tail::%s\n' "${line//%/%25}"
-            done < <(tail -45 /tmp/test.log)
+              printf '::error title=render test::%s\n' "${line//%/%25}"
+            done < <(
+              {
+                grep -E '^error(\[E[0-9]+\])?: ' /tmp/test.log
+                grep -A3 'panicked at' /tmp/test.log
+                grep -E '^test result:' /tmp/test.log
+              } | sed 's/^ *//' | head -9
+            )
             exit 1
           fi
