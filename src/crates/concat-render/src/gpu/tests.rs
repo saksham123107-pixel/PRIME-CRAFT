@@ -2529,26 +2529,25 @@ fn treated_plan(width: u32, height: u32, effects: Vec<ShaderPass>) -> FramePlan 
     plan
 }
 
-/// A treatment whose passes the driver refuses leaves the stack under it in
-/// its place. That is not the picture the timeline describes - the grade is
-/// missing - so the monitor draws the frame without the treatment rather
-/// than hand out a frame the timeline never had. And it costs the look, not
-/// the device: the compositor is still good for the next frame.
+/// A treatment carrying a pass the driver refused was never applied: the
+/// frame is the stack under the layer with the grade silently missing. The
+/// monitor draws it without the treatment rather than hand out a frame the
+/// timeline never described, and it costs the look, not the device - the
+/// compositor is still good for the next frame.
 ///
 /// This is the shape of the black preview past the end of a drag: a drag
 /// asks for the light frame, which runs no treatment passes at all, and the
 /// frame at rest is the first one to ask the driver to run the layer's pass.
 #[test]
-fn a_treatment_that_draws_nothing_is_drawn_without_the_treatment() {
+fn a_treatment_whose_pass_is_refused_is_drawn_without_it() {
     let Some(mut gpu) = gpu() else { return };
     let mut broken = package("test.blank", INVERT, "", &[], 1.0);
     broken.key = "test.blank@1#garbage".to_owned();
     broken.source = Arc::from("this is not a shader");
     let plan = treated_plan(8, 8, vec![broken.clone()]);
 
-    // Whatever route the frame takes, the footage under the layer is what is
-    // shown: never black, and never a frame with a grade silently missing
-    // that says it has one.
+    // The frame that first meets the refusal is drawn, and drawn plain: the
+    // footage under the layer, never black.
     let readback = gpu.render(&plan);
     assert_eq!(
         readback.pixel(4, 4),
@@ -2560,10 +2559,46 @@ fn a_treatment_that_draws_nothing_is_drawn_without_the_treatment() {
     };
     assert_eq!((texture.width(), texture.height()), (8, 8));
     assert!(!gpu.is_dead(), "a refused pass does not take the device down");
+
+    // Having been refused once, the pass is not tried again, and every frame
+    // after is still the picture: the preview does not go black on the frame
+    // after the one that learnt it.
+    for _ in 0..3 {
+        assert_eq!(
+            gpu.render(&plan).pixel(4, 4),
+            Some([0, 200, 0, 255]),
+            "a later frame is still the footage"
+        );
+        assert!(gpu.render_texture(&plan).is_some());
+    }
+    assert!(!gpu.is_dead());
+}
+
+/// A grade that runs and changes nothing is the look, not a missing one. A
+/// fresh adjustment layer is exactly that - the colour panel's package at
+/// its defaults - and treating it as unapplied would switch the device's
+/// treatments off for the rest of the session, which is a worse bug than the
+/// one the guard exists for.
+#[test]
+fn a_grade_that_changes_nothing_is_still_the_look() {
+    let Some(mut gpu) = gpu() else { return };
+    // Samples the picture and returns it untouched, as the defaults do.
+    let same = "fn effect(uv: vec2<f32>) -> vec4<f32> { return sample(uv); }";
+    let plan = treated_plan(8, 8, vec![package("test.same", same, "", &[], 1.0)]);
+    assert_eq!(
+        gpu.render(&plan).pixel(4, 4),
+        Some([0, 200, 0, 255]),
+        "the footage, unchanged"
+    );
     assert!(
         !gpu.treatment_blank,
-        "the second draw is the plain one, and is not itself flagged"
+        "a pass that ran and left the picture as it found it is not missing"
     );
+    let Some(texture) = gpu.render_texture(&plan) else {
+        panic!("drawn");
+    };
+    assert_eq!((texture.width(), texture.height()), (8, 8));
+    assert!(!gpu.treatment_blank);
 }
 
 /// A treatment that does draw is left alone: the guard must not quietly drop

@@ -1667,21 +1667,28 @@ impl WgpuCompositor {
                 seconds,
                 [treatment.clip_start, treatment.clip_length],
             );
-            // A treatment whose passes put nothing in their place is not the
-            // look, it is the stack under it: `run_passes` answers the input
-            // it was given when the driver refuses a pass's pipeline, so the
-            // frame that comes out is the picture with the layer's grade
-            // silently missing - the frame a preview showed past the end of a
-            // drag, where the drag's own light frame ran no passes at all and
-            // the frame at rest was the first to ask the driver to run one.
-            // Saying so here is what lets the caller draw it without the
-            // treatment instead - the picture, plainly - rather than hand a
-            // frame to the screen that the timeline never described.
-            if treated == below {
+            // A treatment one of whose passes the driver refused was not
+            // applied: `run_passes` skips a pass whose pipeline it could not
+            // build and hands its input on, so the frame keeps the stack
+            // under the layer with the layer's grade silently missing. That
+            // is not the picture the timeline describes - it is the frame a
+            // preview showed past the end of a drag, where the drag's own
+            // light frame ran no passes at all and the frame at rest was the
+            // first to ask the driver to run one.
+            //
+            // A pass that runs and leaves its input as it found it is not
+            // this: a fresh adjustment layer at its defaults is graded by a
+            // pass that runs and changes nothing, which is the look. Only a
+            // pass that never ran has gone unmentioned.
+            if treatment
+                .effects
+                .iter()
+                .any(|pass| self.refused.contains(&pass.key))
+            {
                 self.treatment_blank = true;
                 log::warn!(
-                    "GPU composite at {:.3}s: a treatment on track {} put nothing in its \
-                     place; the frame is drawn without it",
+                    "GPU composite at {:.3}s: a treatment on track {} carries a pass this \
+                     driver refused; the frame is drawn without the treatment",
                     plan.seconds(),
                     treatment.track
                 );
@@ -1948,20 +1955,23 @@ impl WgpuCompositor {
         if self.dead {
             return None;
         }
+        // A pass this draw refused for the first time never ran, so the look
+        // is missing: the frame to show is the picture without it, not one
+        // that claims a grade it does not have.
+        let refused_before = self.refused.len();
         let texture = self.texture_of_plan(plan)?;
-        if !self.treatment_blank {
+        if !self.treatment_blank || self.refused.len() != refused_before {
             return Some(texture);
         }
-        // The frame the timeline describes has a grade on it that this device
-        // did not put there. Better the picture plainly than a frame the
-        // timeline never described: draw it again as the stack under the
-        // treatment, which is what a drag already shows and what `untreated`
-        // does for the read-back path. No pixel leaves the GPU to find out.
+        // Better the picture plainly than a frame the timeline never
+        // described: draw it again as the stack under the treatment, which
+        // is what a drag already shows and what `untreated` does for the
+        // read-back path. No pixel leaves the GPU to find out.
         let mut plain = plan.clone();
         plain.treatments.clear();
         self.treatment_blank = false;
         log::warn!(
-            "GPU preview at {:.3}s: a treatment put nothing in its place; \
+            "GPU preview at {:.3}s: a treatment carries a pass this driver refused; \
              drawing the frame without it",
             plain.seconds()
         );
@@ -3771,10 +3781,20 @@ impl Compositor for WgpuCompositor {
         if dropped {
             tried.treatments.clear();
         }
+        // What this device had already refused before this frame is the one
+        // thing that makes a treatment "not applied" below; a pass refused
+        // for the first time during this draw says so through the error
+        // scope, as it always did.
+        let refused_before = self.refused.len();
         let (draws, vertices) = self.prepare(&tried);
         self.write_vertices(&vertices);
         let frame = self.render_and_read(tried.width, tried.height, &draws, clear_of(tried.canvas));
-        let blank = self.treatment_blank;
+        // A treatment skipped because this device refused one of its passes
+        // is missing from the frame, and no error will say so: the refusal
+        // was caught in the pass's own scope when it was first seen. That is
+        // what makes this frame not the one asked for. A pass this draw
+        // refused for the first time is reported by the scope above instead.
+        let blank = self.treatment_blank && self.refused.len() == refused_before;
         let refused = pollster::block_on(validation.pop());
         let exhausted = pollster::block_on(memory.pop());
         let errors = [exhausted, refused].into_iter().flatten();
