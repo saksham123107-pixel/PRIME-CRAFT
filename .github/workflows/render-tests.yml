@@ -73,8 +73,9 @@ jobs:
             # A run's log lives on a host that is not reachable from every
             # review, but annotations come back through the API. Say why here
             # too, a line at a time, so a failure can be read and acted on.
+            # Patterns drift with the compiler's wording; the tail does not.
             while IFS= read -r line; do
-              printf '::error title=render test::%s\n' "${line//%/%25}"
-            done < <(grep -E 'error\[E[0-9]+\]:|^error(\[|:)|^ *--> |panicked at|^ *left:|^ *right:|^failures:|^---- |^ *[a-z0-9_]+$' /tmp/test.log | head -30)
+              printf '::error title=tail::%s\n' "${line//%/%25}"
+            done < <(tail -45 /tmp/test.log)
             exit 1
           fi
