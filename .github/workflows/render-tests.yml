@@ -53,6 +53,9 @@ jobs:
           # A machine whose jobs are meant to check the renderer has no
           # adapter only when something is wrong: say so rather than skip.
           CONCAT_REQUIRE_GPU: '1'
+          # Annotations carry the compiler's own words: without this they are
+          # escape sequences and cannot be read.
+          CARGO_TERM_COLOR: never
         run: |
           set -euo pipefail
           cd src
@@ -72,6 +75,6 @@ jobs:
             # too, a line at a time, so a failure can be read and acted on.
             while IFS= read -r line; do
               printf '::error title=render test::%s\n' "${line//%/%25}"
-            done < <(grep -E 'error\[E[0-9]+\]:|^error: |^ *--> |panicked at|^---- .* stdout|assertion' /tmp/test.log | head -15)
+            done < <(grep -E 'error\[E[0-9]+\]:|^error: |^ *--> |panicked at|^---- .* stdout|^ *left:|^ *right:|test result: FAILED' /tmp/test.log | head -20)
             exit 1
           fi
