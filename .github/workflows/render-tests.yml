@@ -85,6 +85,11 @@ jobs:
                 grep -E '^error(\[E[0-9]+\])?: ' /tmp/test.log
                 grep -A3 'panicked at' /tmp/test.log
                 grep -E '^test result:' /tmp/test.log
+                # A binary that dies takes the totals with it: then the last
+                # lines that are not build noise are the only evidence there
+                # is of where it stopped.
+                grep -vE '^ +(Compiling|Downloaded|Blocking|Finished|Running|Doc-tests)' /tmp/test.log \
+                  | grep -vE '^\s*$' | tail -4
               } | sed 's/^ *//' | head -9
             )
             exit 1
