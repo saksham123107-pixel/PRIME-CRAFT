@@ -44,11 +44,22 @@ val appVersionCode: Int = run {
     base * 10 + abi
 }
 
-// The release key, when the build is given one (the release workflow passes it from the
-// repository's secrets). Without one a release build is signed with the debug key; with
-// -Pcapcraft.unsigned=true (F-Droid's build) it is not signed at all.
+// Release builds must use the supplied release keystore. The only unsigned exception is
+// the explicitly requested F-Droid build (-Pcapcraft.unsigned=true).
 val releaseKeystore: String? = providers.environmentVariable("CAPCRAFT_KEYSTORE").orNull
 val unsignedRelease: Boolean = providers.gradleProperty("capcraft.unsigned").orNull == "true"
+val releaseStorePassword: String? = providers.environmentVariable("CAPCRAFT_KEYSTORE_PASSWORD").orNull
+val releaseKeyAlias: String? = providers.environmentVariable("CAPCRAFT_KEY_ALIAS").orNull
+val releaseKeyPassword: String? = providers.environmentVariable("CAPCRAFT_KEY_PASSWORD").orNull
+
+if (!unsignedRelease) {
+    require(!releaseKeystore.isNullOrBlank()) {
+        "Release signing is required. Set CAPCRAFT_KEYSTORE and the four CAPCRAFT signing credentials, or use -Pcapcraft.unsigned=true only for an unsigned F-Droid build."
+    }
+    require(!releaseStorePassword.isNullOrBlank() && !releaseKeyAlias.isNullOrBlank() && !releaseKeyPassword.isNullOrBlank()) {
+        "Release signing credentials are incomplete. Set CAPCRAFT_KEYSTORE_PASSWORD, CAPCRAFT_KEY_ALIAS and CAPCRAFT_KEY_PASSWORD."
+    }
+}
 
 /** rustup's `cargo`, else `cargo` from PATH; `CARGO` overrides. */
 val cargoExecutable: String = run {
@@ -277,9 +288,9 @@ android {
         if (releaseKeystore != null) {
             create("release") {
                 storeFile = file(releaseKeystore)
-                storePassword = providers.environmentVariable("CAPCRAFT_KEYSTORE_PASSWORD").orNull
-                keyAlias = providers.environmentVariable("CAPCRAFT_KEY_ALIAS").orNull
-                keyPassword = providers.environmentVariable("CAPCRAFT_KEY_PASSWORD").orNull
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }
@@ -292,7 +303,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = if (unsignedRelease) null else signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = if (unsignedRelease) null else signingConfigs.getByName("release")
             // reproducible builds: no record of the checkout in the APK
             vcsInfo { include = false }
         }
