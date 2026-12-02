@@ -67,6 +67,53 @@ because the NDK exposes it only from 24. Both ABIs build and pass in CI.
 
 ## 5. Latest verified Release build status
 
+### v0.0.6-beta — a treatment the driver refuses is drawn without, not black (2026-12-02)
+
+Download: <https://github.com/saksham123107-pixel/PRIME-CRAFT/releases/latest>
+(assets `prime-craft-v0.0.6-beta-arm64-v8a.apk`, 96,584,703 B, and
+`…-armeabi-v7a.apk`, 81,610,271 B; anonymous 302 to `objects.githubusercontent.com`
+confirmed). Build run
+[`46917757569`](https://github.com/saksham123107-pixel/PRIME-CRAFT/actions/runs/46917757569):
+**both ABIs green, both release-key signed**. Merge PR #21 → `404f885`.
+
+**The report:** while dragging an adjustment layer the preview was correct; on
+release it went black.
+
+**Why, traced from the code.** A drag and the frame at rest ask for different
+frames: `Motion::Scrubbing` → `Preview::Light` **runs no treatment passes at
+all**, and `SCRUB_REST_MS` (150) later `Motion::Still` → `Preview::True` runs
+them. So the frame that worked never ran the layer's pass, and the frame that
+failed was the first to ask the driver to. `PreviewState.image` is never reset
+to null, so the black was a real frame out of the engine, not the UI dropping
+a bitmap.
+
+**The gap #19 left.** `untreated()` is only reached when the draw *errors*. A
+refused pipeline is swallowed inside `shader()` and `run_passes` hands its own
+input straight back, so the composite succeeded with the grade silently
+missing.
+
+**The fix.** `prepare()` records a treatment carrying a pass in `refused`;
+`render()` treats it as a failed frame (falling back to `untreated()`) and
+`render_texture()` — the path Android previews through — redraws without
+treatments. The condition is the *refusal*, not "the pixels did not change":
+a fresh adjustment layer at its defaults runs a pass that changes nothing and
+is still the look. The first draft used the pixel comparison and two of the
+suite's own tests caught it.
+
+**The suite runs now.** `.github/workflows/render-tests.yml` (new) runs
+`cargo test -p concat-render` — no workflow compiled these before, so
+`cargo build` proving the APK said nothing about the tests. Results:
+**113 passed, 0 failed, 1 ignored** (`--test-threads 1`: the software Vulkan
+driver segfaults with several devices alive at once). Its failed-run log
+is served from a host that is not reachable from every review, so the job
+annotates the log's tail and notices the names of the guard's tests.
+
+**Not device-verified.** Nothing has been installed on a phone since these
+changes. If the preview is still black after release, the log lines that say
+so are `PrimeCraft`: `a treatment carries a pass this driver refused` and
+`this device will not draw adjustment layers`. If it is black with neither,
+this was not the cause.
+
 ### v0.0.5-beta — the two reported preview bugs, fixed (2026-12-02)
 
 Download: <https://github.com/saksham123107-pixel/PRIME-CRAFT/releases/latest>
