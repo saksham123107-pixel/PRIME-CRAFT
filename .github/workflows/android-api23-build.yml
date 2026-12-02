@@ -96,46 +96,65 @@ jobs:
           echo "version=$v" >>"$GITHUB_OUTPUT"
           echo "### building v$v" >>"$GITHUB_STEP_SUMMARY"
 
-      - name: Release key
-        # The four repository secrets. Without them Gradle falls back to the
-        # debug key, which is fine for a dry run but is not what a published
-        # APK may be: two builds of one app signed with different keys cannot
-        # replace each other, and Android will refuse to install the update.
-        # A tag build therefore stops here rather than publishing a debug-signed
-        # APK to the release page.
+      - name: Configure release signing
+        # The four repository secrets, validated before a single line of the
+        # build runs - the same check `release.yml` makes. Gradle now refuses a
+        # release build without a keystore (build.gradle.kts), so the failure
+        # would come 40 minutes later without this, and on a pull request it
+        # cannot come at all: a fork's PR has no secrets. The check is
+        # therefore skipped for a PR, which builds debug-signed and publishes
+        # nothing.
+        if: github.event_name != 'pull_request'
         env:
           KEYSTORE_BASE64: ${{ secrets.CAPCRAFT_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.CAPCRAFT_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.CAPCRAFT_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.CAPCRAFT_KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            printf '%s' "$KEYSTORE_BASE64" | base64 -d >"$RUNNER_TEMP/release.p12"
-            echo "CAPCRAFT_KEYSTORE=$RUNNER_TEMP/release.p12" >>"$GITHUB_ENV"
-            echo "signing with the release key"
-          elif [ "$GITHUB_REF_TYPE" = tag ]; then
-            echo "::error title=No release key::CAPCRAFT_KEYSTORE_BASE64 is not set, so this tag build would be signed with the debug key. Add the four repository secrets and re-run the tag."
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing required GitHub Actions secret: CAPCRAFT_${name}"
+              exit 1
+            fi
+          done
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode >"$RUNNER_TEMP/prime-craft-release.jks"
+          if [ ! -s "$RUNNER_TEMP/prime-craft-release.jks" ]; then
+            echo "::error::The release keystore secret did not decode to a valid file"
             exit 1
-          else
-            echo "::warning::No release key (CAPCRAFT_KEYSTORE_BASE64 unset): this dry run is signed with the debug key."
           fi
+          keytool -list -keystore "$RUNNER_TEMP/prime-craft-release.jks" \
+            -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          {
+            echo "CAPCRAFT_KEYSTORE=$RUNNER_TEMP/prime-craft-release.jks"
+            echo "CAPCRAFT_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "CAPCRAFT_KEY_ALIAS=$KEY_ALIAS"
+            echo "CAPCRAFT_KEY_PASSWORD=$KEY_PASSWORD"
+          } >>"$GITHUB_ENV"
+
       - name: Build release APK
         id: apk
         working-directory: src
-        env:
-          CAPCRAFT_KEYSTORE_PASSWORD: ${{ secrets.CAPCRAFT_KEYSTORE_PASSWORD }}
-          CAPCRAFT_KEY_ALIAS: ${{ secrets.CAPCRAFT_KEY_ALIAS }}
-          CAPCRAFT_KEY_PASSWORD: ${{ secrets.CAPCRAFT_KEY_PASSWORD }}
         run: |
           set +e
           eval "$(bash scripts/mobile-env.sh ${{ matrix.rust_target }})"
           cd crates/capcraft-android/android
           # --stacktrace and --info: a failing build must say why. The log is
           # kept so the annotation below can carry the error itself.
+          # A pull request from a fork has no secrets, so it is built unsigned:
+          # what a PR proves is that the code compiles and the APK packs, not
+          # that it can be published. Only a branch or a tag build is signed.
+          unsigned=""
+          if [ "${{ github.event_name }}" = pull_request ]; then unsigned="-Pcapcraft.unsigned=true"; fi
           bash ./gradlew --no-daemon --stacktrace --info assembleRelease \
             -Pcapcraft.abis=${{ matrix.abi }} \
             "-Pcapcraft.version=${{ steps.v.outputs.version }}" \
+            $unsigned \
             2>&1 | tee "$GITHUB_WORKSPACE/gradle-${{ matrix.abi }}.log"
           status=${PIPESTATUS[0]}
           exit $status
       - name: Check the APK's signature
+        if: github.event_name != 'pull_request'
         # Says in one line which key the APK was signed with, and fails a tag
         # build signed with the debug key: that APK installs, but it cannot be
         # updated by a later build signed with the release key.
