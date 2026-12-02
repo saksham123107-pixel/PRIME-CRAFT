@@ -105,26 +105,36 @@ jobs:
           workspaces: src
           key: release-android
 
-      - name: Release key
+      - name: Configure release signing
         env:
           KEYSTORE_BASE64: ${{ secrets.CAPCRAFT_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.CAPCRAFT_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.CAPCRAFT_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.CAPCRAFT_KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            printf '%s' "$KEYSTORE_BASE64" | base64 -d >"$RUNNER_TEMP/release.p12"
-            echo "CAPCRAFT_KEYSTORE=$RUNNER_TEMP/release.p12" >>"$GITHUB_ENV"
-          elif [ "$GITHUB_REF_TYPE" = tag ]; then
-            echo "::error::No release key: a release is never signed with the debug key"
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing required GitHub Actions secret: CAPCRAFT_${name}"
+              exit 1
+            fi
+          done
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode >"$RUNNER_TEMP/prime-craft-release.jks"
+          if [ ! -s "$RUNNER_TEMP/prime-craft-release.jks" ]; then
+            echo "::error::The release keystore secret did not decode to a valid file"
             exit 1
-          else
-            echo "::warning::No release key: this dry run is signed with the debug key"
           fi
+          keytool -list -keystore "$RUNNER_TEMP/prime-craft-release.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          {
+            echo "CAPCRAFT_KEYSTORE=$RUNNER_TEMP/prime-craft-release.jks"
+            echo "CAPCRAFT_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "CAPCRAFT_KEY_ALIAS=$KEY_ALIAS"
+            echo "CAPCRAFT_KEY_PASSWORD=$KEY_PASSWORD"
+          } >>"$GITHUB_ENV"
 
       - name: Build
         env:
           VERSION: ${{ steps.v.outputs.version }}
-          CAPCRAFT_KEYSTORE_PASSWORD: ${{ secrets.CAPCRAFT_KEYSTORE_PASSWORD }}
-          CAPCRAFT_KEY_ALIAS: ${{ secrets.CAPCRAFT_KEY_ALIAS }}
-          CAPCRAFT_KEY_PASSWORD: ${{ secrets.CAPCRAFT_KEY_PASSWORD }}
         run: |
           cd src
           eval "$(scripts/mobile-env.sh aarch64-linux-android)"
@@ -157,7 +167,7 @@ jobs:
 
       - name: Remove the release key
         if: always()
-        run: rm -f "$RUNNER_TEMP/release.p12"
+        run: rm -f "$RUNNER_TEMP/prime-craft-release.jks"
 
   release:
     name: GitHub Release
