@@ -75,6 +75,6 @@ jobs:
             # too, a line at a time, so a failure can be read and acted on.
             while IFS= read -r line; do
               printf '::error title=render test::%s\n' "${line//%/%25}"
-            done < <(grep -E 'error\[E[0-9]+\]:|^error: |^ *--> |panicked at|^---- .* stdout|^ *left:|^ *right:|test result: FAILED' /tmp/test.log | head -20)
+            done < <(grep -E 'error\[E[0-9]+\]:|^error(\[|:)|^ *--> |panicked at|^ *left:|^ *right:|^failures:|^---- |^ *[a-z0-9_]+$' /tmp/test.log | head -30)
             exit 1
           fi
