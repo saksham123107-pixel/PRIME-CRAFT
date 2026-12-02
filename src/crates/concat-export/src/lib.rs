@@ -2460,7 +2460,9 @@ impl PreviewSources {
     /// first edit that asks it to - used to answer every frame from then on
     /// with black, and the editor showed it as though it were the picture.
     pub fn pixels(&self) -> Result<Vec<u8>, String> {
-        headless(|gpu| drawn(gpu, |gpu| self.composite(gpu))).map(|frame| frame.into_pixels())
+        // Two failures: no device at all, and a device that refused the frame.
+        let frame = headless(|gpu| drawn(gpu, |gpu| self.composite(gpu)))??;
+        Ok(frame.into_pixels())
     }
 
     /// The frame drawn whole on the GPU and kept there, when what stops
