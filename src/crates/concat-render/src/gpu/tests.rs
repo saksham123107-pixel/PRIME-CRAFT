@@ -2514,3 +2514,109 @@ fn a_background_is_wiped_with_its_picture() {
         "the edge is the picture's"
     );
 }
+
+/// The frame a treatment lays down, with the footage under it graded to a
+/// known colour, so what the treatment did is what the pixel says.
+fn treated_plan(width: u32, height: u32, effects: Vec<ShaderPass>) -> FramePlan {
+    let mut plan = plan(width, height, vec![layer(solid(width, height, [0, 200, 0, 255]))]);
+    plan.treatments = vec![PlannedTreatment {
+        track: 1,
+        effects,
+        strength: 1.0,
+        clip_start: 0.0,
+        clip_length: 2.0,
+    }];
+    plan
+}
+
+/// A treatment carrying a pass the driver refused was never applied: the
+/// frame is the stack under the layer with the grade silently missing. The
+/// monitor draws it without the treatment rather than hand out a frame the
+/// timeline never described, and it costs the look, not the device - the
+/// compositor is still good for the next frame.
+///
+/// This is the shape of the black preview past the end of a drag: a drag
+/// asks for the light frame, which runs no treatment passes at all, and the
+/// frame at rest is the first one to ask the driver to run the layer's pass.
+#[test]
+fn a_treatment_whose_pass_is_refused_is_drawn_without_it() {
+    let Some(mut gpu) = gpu() else { return };
+    let mut broken = package("test.blank", INVERT, "", &[], 1.0);
+    broken.key = "test.blank@1#garbage".to_owned();
+    broken.source = Arc::from("this is not a shader");
+    let plan = treated_plan(8, 8, vec![broken.clone()]);
+
+    // The frame that first meets the refusal is drawn, and drawn plain: the
+    // footage under the layer, never black.
+    let readback = gpu.render(&plan);
+    assert_eq!(
+        readback.pixel(4, 4),
+        Some([0, 200, 0, 255]),
+        "the read-back path draws the footage, not black"
+    );
+    let Some(texture) = gpu.render_texture(&plan) else {
+        panic!("the device is still good");
+    };
+    assert_eq!((texture.width(), texture.height()), (8, 8));
+    assert!(!gpu.is_dead(), "a refused pass does not take the device down");
+
+    // Having been refused once, the pass is not tried again, and every frame
+    // after is still the picture: the preview does not go black on the frame
+    // after the one that learnt it.
+    for _ in 0..3 {
+        assert_eq!(
+            gpu.render(&plan).pixel(4, 4),
+            Some([0, 200, 0, 255]),
+            "a later frame is still the footage"
+        );
+        assert!(gpu.render_texture(&plan).is_some());
+    }
+    assert!(!gpu.is_dead());
+}
+
+/// A grade that runs and changes nothing is the look, not a missing one. A
+/// fresh adjustment layer is exactly that - the colour panel's package at
+/// its defaults - and treating it as unapplied would switch the device's
+/// treatments off for the rest of the session, which is a worse bug than the
+/// one the guard exists for.
+#[test]
+fn a_grade_that_changes_nothing_is_still_the_look() {
+    let Some(mut gpu) = gpu() else { return };
+    // Samples the picture and returns it untouched, as the defaults do.
+    let same = "fn effect(uv: vec2<f32>) -> vec4<f32> { return sample(uv); }";
+    let plan = treated_plan(8, 8, vec![package("test.same", same, "", &[], 1.0)]);
+    assert_eq!(
+        gpu.render(&plan).pixel(4, 4),
+        Some([0, 200, 0, 255]),
+        "the footage, unchanged"
+    );
+    assert!(
+        !gpu.treatment_blank,
+        "a pass that ran and left the picture as it found it is not missing"
+    );
+    let Some(texture) = gpu.render_texture(&plan) else {
+        panic!("drawn");
+    };
+    assert_eq!((texture.width(), texture.height()), (8, 8));
+    assert!(!gpu.treatment_blank);
+}
+
+/// A treatment that does draw is left alone: the guard must not quietly drop
+/// a working grade, which would be a worse bug than the one it fixes.
+#[test]
+fn a_treatment_that_draws_is_kept() {
+    let Some(mut gpu) = gpu() else { return };
+    let plan = treated_plan(8, 8, vec![package("test.trial", INVERT, "", &[], 1.0)]);
+    let frame = gpu.render(&plan);
+    assert_eq!(
+        frame.pixel(1, 1),
+        Some([255, 55, 255, 255]),
+        "the invert ran over the green"
+    );
+    assert!(!gpu.treatment_blank);
+    let Some(texture) = gpu.render_texture(&plan) else {
+        panic!("drawn");
+    };
+    assert_eq!((texture.width(), texture.height()), (8, 8));
+    assert!(!gpu.treatment_blank, "a working grade is not flagged");
+}

@@ -1,0 +1,99 @@
+name: Render tests
+
+# The renderer's own tests, run where they cost nothing to set up: no
+# FFmpeg, no Android SDK, no NDK. The unit tests of `concat-render` are
+# pure Rust over pure-Rust dev-dependencies, so what they prove here is
+# what a phone would run. Until this existed, no workflow compiled them at
+# all - `cargo build` for the APK builds the tests' subject and never the
+# tests - so an assertion about the preview could be broken for weeks
+# without anything saying so.
+#
+# A test that needs an adapter skips itself; CI installs the software
+# Vulkan driver so the compositor's own tests run rather than skip.
+
+on:
+  pull_request:
+    paths:
+      - 'src/crates/concat-render/**'
+      - 'src/crates/concat-core/**'
+      - '.github/workflows/render-tests.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'src/crates/concat-render/**'
+      - 'src/crates/concat-core/**'
+      - '.github/workflows/render-tests.yml'
+
+concurrency:
+  group: render-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      # The workspace pins its own: `rust-version` is 1.93 and the edition
+      # is 2024, so the runner's preinstalled cargo is not the one to ask.
+      - uses: dtolnay/rust-toolchain@1.93.1
+
+      - name: Install the software Vulkan driver
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
+
+      - name: Run the renderer's tests
+        env:
+          # A machine whose jobs are meant to check the renderer has no
+          # adapter only when something is wrong: say so rather than skip.
+          CONCAT_REQUIRE_GPU: '1'
+          # Annotations carry the compiler's own words: without this they are
+          # escape sequences and cannot be read.
+          CARGO_TERM_COLOR: never
+        run: |
+          set -euo pipefail
+          cd src
+          # The log of a failed run lives on a host that is not always
+          # reachable from a review, so a failure says why in the summary,
+          # where it can be read.
+          # One thread: the suite makes a GPU device per test, and the
+          # software Vulkan driver CI installs segfaults with several of
+          # them alive at once. Serial is slower and it is the difference
+          # between a result and a crash.
+          if ! cargo test -p concat-render --no-fail-fast -- --test-threads 1 2>&1 | tee /tmp/test.log; then
+            {
+              echo '### The renderer'"'"'s tests failed'
+              echo '```'
+              grep -E 'error(\[E[0-9]+\])?:|^ *--> |panicked at|^---- |failures:|test result:' /tmp/test.log | head -100 \
+                || tail -100 /tmp/test.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            # A run's log lives on a host that is not reachable from every
+            # review, but annotations come back through the API. Say why here
+            # too, a line at a time, so a failure can be read and acted on.
+            # A run keeps ten annotations and the first ten, and one message
+            # may hold newlines: send one, with the part of the log that
+            # says what broke, escaped so it survives the trip.
+            {
+              grep -vE '^ +(Compiling|Downloaded|Blocking|Finished|Running|Doc-tests)' /tmp/test.log \
+                | grep -vE '^\s*$' | tail -60
+            } | sed 's/^ *//' | sed 's/%/%25/g; s/\r//g' | paste -sd'\n' - \
+              | sed ':a;N;$!ba;s/\n/%0A/g' > /tmp/why
+            printf '::error title=The renderer'"'"'s tests failed::%s\n' "$(cat /tmp/why)"
+            exit 1
+          fi
+          # Green says the suite passed; this says which of the guard's tests
+          # were among the ones that did, so a later change that deletes one
+          # cannot look like a pass.
+          {
+            grep -E '^test result:' /tmp/test.log
+            grep -E '^test gpu::tests::(a_treatment_whose_pass_is_refused_is_drawn_without_it|a_grade_that_changes_nothing_is_still_the_look|a_treatment_that_draws_is_kept)' /tmp/test.log
+          } | sed 's/^ *//' | sed 's/%/%25/g' | paste -sd'\n' - \
+            | sed ':a;N;$!ba;s/\n/%0A/g' > /tmp/did
+          printf '::notice title=The renderer'"'"'s tests::%s\n' "$(cat /tmp/did)"
