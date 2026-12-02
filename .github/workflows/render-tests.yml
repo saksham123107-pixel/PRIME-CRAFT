@@ -38,6 +38,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The workspace pins its own: `rust-version` is 1.93 and the edition
+      # is 2024, so the runner's preinstalled cargo is not the one to ask.
+      - uses: dtolnay/rust-toolchain@1.93.1
+
       - name: Install the software Vulkan driver
         run: |
           set -euo pipefail
@@ -52,4 +56,16 @@ jobs:
         run: |
           set -euo pipefail
           cd src
-          cargo test -p concat-render --no-fail-fast
+          # The log of a failed run lives on a host that is not always
+          # reachable from a review, so a failure says why in the summary,
+          # where it can be read.
+          if ! cargo test -p concat-render --no-fail-fast 2>&1 | tee /tmp/test.log; then
+            {
+              echo '### The renderer'"'"'s tests failed'
+              echo '```'
+              grep -E 'error(\[E[0-9]+\])?:|^ *--> |panicked at|^---- |failures:|test result:' /tmp/test.log | head -100 \
+                || tail -100 /tmp/test.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
