@@ -75,22 +75,14 @@ jobs:
             # A run's log lives on a host that is not reachable from every
             # review, but annotations come back through the API. Say why here
             # too, a line at a time, so a failure can be read and acted on.
-            # Ten is all a run keeps, and it keeps the first ten, so send
-            # only what identifies the failure: the test that panicked, what
-            # it asserted, and the totals.
-            while IFS= read -r line; do
-              printf '::error title=render test::%s\n' "${line//%/%25}"
-            done < <(
-              {
-                grep -E '^error(\[E[0-9]+\])?: ' /tmp/test.log
-                grep -A3 'panicked at' /tmp/test.log
-                grep -E '^test result:' /tmp/test.log
-                # A binary that dies takes the totals with it: then the last
-                # lines that are not build noise are the only evidence there
-                # is of where it stopped.
-                grep -vE '^ +(Compiling|Downloaded|Blocking|Finished|Running|Doc-tests)' /tmp/test.log \
-                  | grep -vE '^\s*$' | tail -4
-              } | sed 's/^ *//' | head -9
-            )
+            # A run keeps ten annotations and the first ten, and one message
+            # may hold newlines: send one, with the part of the log that
+            # says what broke, escaped so it survives the trip.
+            {
+              grep -vE '^ +(Compiling|Downloaded|Blocking|Finished|Running|Doc-tests)' /tmp/test.log \
+                | grep -vE '^\s*$' | tail -60
+            } | sed 's/^ *//' | sed 's/%/%25/g; s/\r//g' | paste -sd'\n' - \
+              | sed ':a;N;$!ba;s/\n/%0A/g' > /tmp/why
+            printf '::error title=The renderer'"'"'s tests failed::%s\n' "$(cat /tmp/why)"
             exit 1
           fi
