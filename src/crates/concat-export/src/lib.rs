@@ -1648,6 +1648,43 @@ const NO_RENDERER: &str = "this device's GPU could not be used to draw with";
 #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "ios")))]
 const NO_RENDERER: &str = "no GPU or software renderer is available to draw with";
 
+/// What a preview says when the device took the frame and refused to draw
+/// it. On a phone this is the line a person sees over the editor - and the
+/// one in `PrimeCraft`'s log - after a package its driver will not run, so
+/// it names the likely cause rather than the symptom.
+#[cfg(any(target_os = "android", target_os = "ios"))]
+const FAILED_FRAME: &str = "the GPU would not draw this frame - a filter or effect on it may \
+     be too much for this device's driver; undo it, or take it off the layer";
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+const FAILED_FRAME: &str =
+    "the GPU would not draw this frame - see the log for the pass it refused";
+
+/// Draws a monitor frame, saying whether the device drew it rather than
+/// refusing.
+///
+/// The two are the same in pixels: [`Compositor::render`] answers a frame it
+/// failed with black, and a timeline with nothing on it is black too. The
+/// monitor has to tell them apart, or it shows a failed draw as though it
+/// were the picture - which is what an adjustment layer did on a phone whose
+/// GLES driver refused its pass: the device died on the frame the layer was
+/// added, and every frame after it was black, past undoing the layer.
+///
+/// `headless` replaces a device that died under an earlier frame before this
+/// runs, so a compositor that is `lost` here has just failed on this frame.
+fn drawn<C: Compositor>(
+    compositor: &mut C,
+    draw: impl FnOnce(&mut C) -> Frame,
+) -> Result<Frame, String> {
+    let was_dead = compositor.lost();
+    let frame = draw(compositor);
+    if !was_dead && compositor.lost() {
+        log::error!("previews: the device refused a frame - {FAILED_FRAME}");
+        return Err(FAILED_FRAME.to_owned());
+    }
+    Ok(frame)
+}
+
 /// How many times an export's device may die under it before the export
 /// gives up: the first death is answered with a fresh device on the GPU,
 /// which a reset adapter opens again; the next with the software adapter,
@@ -2415,8 +2452,15 @@ impl PreviewSources {
 
     /// The frame as raw RGBA, drawn on the shared headless compositor: the
     /// monitor's picture where the window has no device of its own.
+    ///
+    /// A frame the device refused is an error, not black: the monitor draws
+    /// this over whatever it last showed, and a timeline that is black and a
+    /// compositor that failed to draw look the same in pixels. A phone whose
+    /// GLES driver refuses a package's pass - an adjustment layer is the
+    /// first edit that asks it to - used to answer every frame from then on
+    /// with black, and the editor showed it as though it were the picture.
     pub fn pixels(&self) -> Result<Vec<u8>, String> {
-        headless(|gpu| self.composite(gpu).into_pixels())
+        headless(|gpu| drawn(gpu, |gpu| self.composite(gpu))).map(|frame| frame.into_pixels())
     }
 
     /// The frame drawn whole on the GPU and kept there, when what stops
@@ -2500,6 +2544,35 @@ pub fn preview_sources_of(
     seconds: f64,
     reading: concat_media::Reading,
 ) -> Result<PreviewSources, String> {
+    preview_sources_drawn(pool, plan, seconds, reading, Preview::True)
+}
+
+/// How much of a frame a preview draws; see [`preview_sources_drawn`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Preview {
+    /// The frame as it is, every layer's passes and every treatment in it:
+    /// the paused monitor, and the still the playhead comes to rest on.
+    True,
+    /// The frame without its adjustment layers and effect layers - the
+    /// treatments, the most a preview frame costs - and without backing
+    /// pixels for the bars beside a picture.
+    ///
+    /// For a playhead moving under a finger: every frame of a drag asks the
+    /// device to draw the whole stack again, and a treatment turns that into
+    /// three passes over a full frame each. The drag shows where the picture
+    /// is, and the exact frame is drawn when it stops.
+    Light,
+}
+
+/// [`preview_sources_of`], drawing [`Preview::True`] or [`Preview::Light`] of
+/// the frame at `seconds`.
+pub fn preview_sources_drawn(
+    pool: &concat_media::ReaderPool,
+    plan: &PreviewPlan,
+    seconds: f64,
+    reading: concat_media::Reading,
+    preview: Preview,
+) -> Result<PreviewSources, String> {
     let rate = plan.rate;
     let BuiltTimeline {
         timeline,
@@ -2575,23 +2648,35 @@ pub fn preview_sources_of(
         ));
     }
 
-    let mut frame_plan = FramePlan {
-        time,
-        width: plan.width,
-        height: plan.height,
-        canvas: plan_at.canvas,
-        layers: with_backdrops(
+    // A drag does not pay for the picture behind the bars as well: it is a
+    // second decode and a second draw per clip, and the bars are not what a
+    // person is looking at while they move the playhead.
+    let layers = match preview {
+        Preview::True => with_backdrops(
             layers,
             backdrops,
             |clip| !stills.contains(&clip) && !cutouts.contains_key(&clip),
             pool,
             (plan.width, plan.height),
         ),
+        Preview::Light => layers,
+    };
+    let mut frame_plan = FramePlan {
+        time,
+        width: plan.width,
+        height: plan.height,
+        canvas: plan_at.canvas,
+        layers,
         treatments: Vec::new(),
         output: plan.output,
     };
     // Every live treatment goes into the plan now, so a caller drawing the
-    // plan itself has them.
+    // plan itself has them. A light frame has none: the stacks the layers
+    // treat are drawn on their own account.
+    let treatments = match preview {
+        Preview::True => treatments.clone(),
+        Preview::Light => Vec::new(),
+    };
     frame_plan.treatments = treatments
         .iter()
         .filter(|treatment| treatment.covers(time))
@@ -2606,10 +2691,17 @@ pub fn preview_sources_of(
     frame_plan
         .treatments
         .sort_by_key(|treatment| treatment.track);
+    // A packaged transition is a two-input combine and, in the monitor, a
+    // round trip through memory: the drag shows the dissolve the incoming
+    // clip already carries, and the exact frame comes when the finger lifts.
+    let transitions: Vec<TransitionSpan> = match preview {
+        Preview::True => transitions.clone(),
+        Preview::Light => Vec::new(),
+    };
     Ok(PreviewSources {
         plan: frame_plan,
-        treatments: treatments.clone(),
-        transitions: transitions.clone(),
+        treatments,
+        transitions,
     })
 }
 
@@ -3536,6 +3628,95 @@ mod tests {
             furthest(&monitor, &export)
         );
         let _ = std::fs::remove_file(&path);
+    }
+
+    /// A frame the device refused is an error for the monitor, never a black
+    /// frame handed back as the picture. This is the shape of the
+    /// adjustment-layer bug on a phone: the device dies on the first frame
+    /// that runs a package's pass, and with the frame returned as pixels the
+    /// editor showed black over a timeline that was fine.
+    #[test]
+    fn a_frame_the_device_refused_is_an_error_not_black() {
+        /// A compositor that draws a grey frame, or black and dead.
+        struct Fake {
+            dies: bool,
+            dead: bool,
+        }
+        impl Compositor for Fake {
+            fn render(&mut self, plan: &FramePlan) -> Frame {
+                if self.dies {
+                    self.dead = true;
+                    return Frame::black(plan.width, plan.height);
+                }
+                let mut frame = Frame::black(plan.width, plan.height);
+                frame.fill([9, 9, 9, 255]);
+                frame
+            }
+            fn lost(&self) -> bool {
+                self.dead
+            }
+        }
+        let plan = FramePlan::empty(8, 8);
+        // A device that drew the frame hands it over.
+        let mut live = Fake {
+            dies: false,
+            dead: false,
+        };
+        let frame = drawn(&mut live, |gpu| gpu.render(&plan)).expect("drawn");
+        assert_eq!(frame.pixel(0, 0), Some([9, 9, 9, 255]));
+        // One that died on this frame is an error, though its answer is
+        // black either way.
+        let mut dying = Fake {
+            dies: true,
+            dead: false,
+        };
+        assert_eq!(
+            drawn(&mut dying, |gpu| gpu.render(&plan)).err(),
+            Some(FAILED_FRAME.to_owned())
+        );
+    }
+
+    /// A drag's frame is the picture without the layers over it: no
+    /// treatment, no backdrop behind the bars, no packaged transition. What a
+    /// playhead under a finger no longer pays for on every frame of the drag.
+    #[test]
+    fn a_light_preview_leaves_the_layers_out() {
+        // Footage on the main track with an adjustment layer over it, which
+        // is a treatment in the plan.
+        let footage = clip("video", 0, 0.0, 2.0, 0.0);
+        let grade = ExportClip {
+            effects: vec![concat_project::model::AppliedFilter::new("concat.adjust")],
+            muted: true,
+            volume: 0.0,
+            has_audio: Some(false),
+            ..ExportClip::blank(ClipKind::Layer, 0.0, 2.0, 1)
+        };
+        let clips = vec![footage, grade];
+        let plan = preview_plan(&clips, 8, 8, 30, 1, concat_project::model::ColorSpace::Sdr, [0, 0, 0, 255]);
+        let pool = concat_media::ReaderPool::new(16 * 1024 * 1024, 2);
+
+        // A decode of a file that is not there contributes nothing and the
+        // plan comes back either way; what is being checked is the layers,
+        // which do not need a picture under them to be described.
+        let draw = |preview| preview_sources_drawn(
+            &pool,
+            &plan,
+            0.0,
+            concat_media::Reading::Original,
+            preview,
+        );
+        let light = draw(Preview::Light).expect("the light preview");
+        assert!(
+            light.plan().treatments.is_empty(),
+            "a drag does not run an adjustment layer's passes"
+        );
+        assert!(light.transitions.is_empty());
+        let true_frame = draw(Preview::True).expect("the true preview");
+        assert_eq!(
+            true_frame.plan().treatments.len(),
+            1,
+            "the frame at rest does"
+        );
     }
 
     /// A still keeps its own shape on the monitor: a portrait photograph

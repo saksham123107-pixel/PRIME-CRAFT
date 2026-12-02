@@ -300,6 +300,7 @@ fn a_shaky_shot_is_measured_and_held_still() {
                     proxy: false,
                     scrub: false,
                     color_space: ColorSpace::default(),
+                    preview: concat_export::Preview::True,
                 },
             )
             .expect("the monitor draws");

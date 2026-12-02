@@ -401,6 +401,55 @@ fn a_treatment_treats_the_stack_beneath_its_track_only() {
     );
 }
 
+/// A treatment whose pass the device will not run does not take the picture
+/// with it: the frame comes back as it was without the layer, the frame
+/// after it does too, and the device keeps drawing. This is the shape of the
+/// adjustment-layer bug on a phone - a layer added, and the whole preview
+/// black from then on.
+#[test]
+fn a_refused_treatment_leaves_the_picture_under_it() {
+    let Some(mut gpu) = gpu() else { return };
+    let ground = layer(solid(8, 8, [255, 0, 0, 255]));
+    let plain = plan(8, 8, vec![ground.clone()]);
+    // A pass whose shader cannot build at all: the module is refused, and
+    // the draw that would have run it is the frame's failure.
+    let refused = ShaderPass {
+        package: "test.nothing".to_owned(),
+        key: "test.nothing@1".to_owned(),
+        source: Arc::from("this is not wgsl"),
+        params: vec![0; 16],
+        values: Default::default(),
+        intensity: 1.0,
+        lut: None,
+        reveal_map: None,
+        stages: Vec::new(),
+    };
+    let treated = FramePlan {
+        treatments: vec![PlannedTreatment {
+            track: 1,
+            effects: vec![refused],
+            strength: 1.0,
+            clip_start: 0.0,
+            clip_length: 0.0,
+        }],
+        ..plan(8, 8, vec![ground])
+    };
+    let out = gpu.render(&treated);
+    assert_eq!(
+        &out.pixels()[..3],
+        &[255, 0, 0],
+        "the picture under the refused layer"
+    );
+    // And the frame after it: the device is still drawing, and the layer on
+    // it is not asked for again.
+    let out = gpu.render(&treated);
+    assert_eq!(&out.pixels()[..3], &[255, 0, 0]);
+    assert!(!gpu.lost(), "a refused pass must not end the device");
+    // The plain frame is unchanged.
+    let out = gpu.render(&plain);
+    assert_eq!(&out.pixels()[..3], &[255, 0, 0]);
+}
+
 /// The parity suite: one plan per thing a frame is made of besides its
 /// effects, drawn by both compositors, alike by SSIM.
 #[test]

@@ -873,6 +873,12 @@ pub struct WgpuCompositor {
     /// How many errors the device has reported that no scope caught, as its
     /// handler counts them; see [`Compositor::render`].
     uncaught: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// Set once a frame with treatments on it would not draw on this device:
+    /// the picture is drawn without them from then on, so an adjustment
+    /// layer whose pass the driver refuses costs the look and not the frame,
+    /// and does not make a dead device for every frame that follows.
+    /// See [`WgpuCompositor::untreated`].
+    treatments_unavailable: bool,
 }
 
 impl WgpuCompositor {
@@ -1530,6 +1536,7 @@ impl WgpuCompositor {
             dead: false,
             work,
             uncaught: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            treatments_unavailable: false,
         }
     }
 
@@ -3702,9 +3709,18 @@ impl Compositor for WgpuCompositor {
         let uncaught = self.uncaught.load(std::sync::atomic::Ordering::Relaxed);
         let memory = self.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         let validation = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let (draws, vertices) = self.prepare(plan);
+        // A treatment asked for on a device that has already refused one is
+        // not asked for again: the picture is drawn without it. What keeps
+        // an adjustment layer whose pass this driver will not run from
+        // taking the device down on every frame that shows it.
+        let mut tried = plan.clone();
+        let dropped = !tried.treatments.is_empty() && self.treatments_unavailable;
+        if dropped {
+            tried.treatments.clear();
+        }
+        let (draws, vertices) = self.prepare(&tried);
         self.write_vertices(&vertices);
-        let frame = self.render_and_read(plan.width, plan.height, &draws, clear_of(plan.canvas));
+        let frame = self.render_and_read(tried.width, tried.height, &draws, clear_of(tried.canvas));
         let refused = pollster::block_on(validation.pop());
         let exhausted = pollster::block_on(memory.pop());
         let errors = [exhausted, refused].into_iter().flatten();
@@ -3726,8 +3742,18 @@ impl Compositor for WgpuCompositor {
         match frame {
             Some(frame) if !failed => frame,
             _ => {
-                self.dead = true;
-                Frame::black(plan.width, plan.height)
+                // A frame that only a treatment made undrawable - an
+                // adjustment layer whose pass this driver will not run - is
+                // still a frame worth showing: the picture underneath it was
+                // fine. That is the difference between a look that does not
+                // appear and a preview that goes black.
+                match self.untreated(&tried) {
+                    Some(frame) => frame,
+                    None => {
+                        self.dead = true;
+                        Frame::black(plan.width, plan.height)
+                    }
+                }
             }
         }
     }
@@ -3853,6 +3879,62 @@ impl WgpuCompositor {
         self.queue.submit([encoder.finish()]);
         self.retire();
         self.read_back()
+    }
+
+    /// `plan` drawn a second time without the treatments it was handed last
+    /// time: the picture as it was before the adjustment layers over it.
+    ///
+    /// This is what a frame that only a treatment made undrawable falls back
+    /// to. It is on trial itself, so it gets error scopes of its own and
+    /// what the device says about it is not read by the caller: a retry that
+    /// works marks treatments unavailable on this device, so the frames that
+    /// follow are drawn without them rather than failing one at a time; a
+    /// retry that fails too answers `None`, and the caller calls the device
+    /// lost. `None` as well when the frame had no treatment to take off,
+    /// which is the case where the treatment was never the trouble.
+    fn untreated(&mut self, plan: &FramePlan) -> Option<Frame> {
+        if plan.treatments.is_empty() {
+            return None;
+        }
+        let mut plain = plan.clone();
+        plain.treatments.clear();
+        // The draw that failed has already submitted its commands, the bad
+        // one among them, and a draw uses the claimed textures in turn from
+        // zero. This one claims as every draw does, from zero, so the
+        // textures the failed draw holds are given back first - or the retry
+        // would clear the very texture the failed pass is still drawing
+        // into.
+        self.used.values_mut().for_each(|used| *used = 0);
+        self.composites += 1;
+        log::warn!(
+            "GPU composite at {:.3}s failed with a treatment on it; drawing it without",
+            plan.time.as_f64()
+        );
+        let memory = self.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let validation = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let (draws, vertices) = self.prepare(&plain);
+        self.write_vertices(&vertices);
+        let frame = self.render_and_read(
+            plain.width,
+            plain.height,
+            &draws,
+            clear_of(plain.canvas),
+        );
+        let refused = pollster::block_on(validation.pop());
+        let exhausted = pollster::block_on(memory.pop());
+        match frame {
+            Some(frame) if refused.is_none() && exhausted.is_none() => {
+                if !self.treatments_unavailable {
+                    self.treatments_unavailable = true;
+                    log::error!(
+                        "this device will not draw adjustment layers or effect layers; \
+                         frames are drawn without them from now on"
+                    );
+                }
+                Some(frame)
+            }
+            _ => None,
+        }
     }
 }
 

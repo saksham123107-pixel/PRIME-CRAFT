@@ -1162,6 +1162,14 @@ impl MobileSession {
             scrub: motion == Motion::Scrubbing,
             color_space,
             canvas: settings.canvas,
+            // A playhead under a finger gets the picture without the layer
+            // passes over it: each one is a full-frame pass, and a drag used
+            // to redraw all of them per frame. The exact frame follows when
+            // the playhead stops, at the cost it was always going to cost.
+            preview: match motion {
+                Motion::Scrubbing => concat_export::Preview::Light,
+                Motion::Still | Motion::Playing => concat_export::Preview::True,
+            },
         };
         let rgba = context
             .monitor
@@ -1377,6 +1385,9 @@ impl MobileSession {
             scrub: false,
             color_space,
             canvas: settings.canvas,
+            // The tiles show what a package does, so the package's own pass
+            // is the point of them; the layers are left out of it.
+            preview: concat_export::Preview::True,
         };
         let rgba = context
             .monitor
