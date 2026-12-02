@@ -89,7 +89,10 @@ jobs:
           key: ffmpeg-aarch64-linux-android-${{ env.NDK_VERSION }}-${{ hashFiles('src/scripts/ffmpeg-mobile.sh') }}
       - name: FFmpeg for Android
         if: steps.ffmpeg.outputs.cache-hit != 'true'
-        run: src/scripts/ffmpeg-mobile.sh aarch64-linux-android
+        # Through bash: a checkout that lost the script's executable bit - a
+        # zip download, a Windows round trip - failed here with exit 126
+        # before the build began. The bit is set in the repository too.
+        run: bash src/scripts/ffmpeg-mobile.sh aarch64-linux-android
       - name: FFmpeg for Android (save)
         if: steps.ffmpeg.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
@@ -98,7 +101,7 @@ jobs:
           key: ${{ steps.ffmpeg.outputs.cache-primary-key }}
 
       - name: sherpa-onnx for Android
-        run: src/scripts/sherpa-mobile.sh aarch64-linux-android
+        run: bash src/scripts/sherpa-mobile.sh aarch64-linux-android
 
       - uses: Swatinem/rust-cache@v2
         with:

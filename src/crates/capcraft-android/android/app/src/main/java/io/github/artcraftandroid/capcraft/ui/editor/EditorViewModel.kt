@@ -167,6 +167,13 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     var pickColor: ((Int) -> Unit)? by mutableStateOf(null)
     /** The last frame the preview showed, for picking colours from. */
     @Volatile var lastFrame: android.graphics.Bitmap? = null
+    /**
+     * What the preview is showing, and why it is not showing anything.
+     *
+     * Owned here rather than in the composable so the last good frame and the last failure survive
+     * the preview being recomposed, and so a failure can be read while the app is running.
+     */
+    val preview = PreviewState()
 
     private var saveJob: Job? = null
 

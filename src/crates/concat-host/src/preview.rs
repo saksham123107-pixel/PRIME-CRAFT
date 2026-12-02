@@ -57,6 +57,9 @@ pub struct FrameSpec {
     /// What shows where no picture covers the frame; see
     /// `VideoSettings::canvas`.
     pub canvas: [u8; 4],
+    /// How much of the frame to draw: the true one, or the light one a drag
+    /// gets. See [`concat_export::Preview`].
+    pub preview: concat_export::Preview,
 }
 
 impl FrameSpec {
@@ -206,7 +209,13 @@ impl Monitor {
         spec: FrameSpec,
     ) -> Result<concat_export::PreviewSources, String> {
         let plan = self.plan_for(clips, settings, spec);
-        concat_export::preview_sources_of(&self.pool, &plan, spec.time, spec.reading())
+        concat_export::preview_sources_drawn(
+            &self.pool,
+            &plan,
+            spec.time,
+            spec.reading(),
+            spec.preview,
+        )
     }
 
     /// Draws [`Monitor::frame_sources`] into a texture on the device this
@@ -317,8 +326,13 @@ impl Monitor {
         spec: FrameSpec,
     ) -> Result<Vec<u8>, String> {
         let plan = self.plan_for(clips, settings, spec);
-        let sources =
-            concat_export::preview_sources_of(&self.pool, &plan, spec.time, spec.reading())?;
+        let sources = concat_export::preview_sources_drawn(
+            &self.pool,
+            &plan,
+            spec.time,
+            spec.reading(),
+            spec.preview,
+        )?;
         sources.pixels()
     }
 

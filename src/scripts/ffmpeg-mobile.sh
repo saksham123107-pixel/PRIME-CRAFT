@@ -25,9 +25,9 @@ target=${1:?target triple: aarch64-linux-android, armv7-linux-androideabi, x86_6
 workspace=$(cd "$(dirname "$0")/.." && pwd)
 out=${2:-$workspace/vendor/ffmpeg/$target}
 version=${FFMPEG_VERSION:-8.1}
-# Oldest OS each build runs on. Android 6.0 is supported; Oboe falls back
+# Oldest OS each build runs on. Android 6.0 (API 23) is supported; Oboe falls back
 # to OpenSL ES before AAudio is available. iOS 15 is where Slint draws.
-android_api=${ANDROID_API:-29}
+android_api=${ANDROID_API:-23}
 ios_min=${IPHONEOS_DEPLOYMENT_TARGET:-15.0}
 jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
 
@@ -73,6 +73,11 @@ case "$target" in
     host_tag=$(ls "$ndk/toolchains/llvm/prebuilt" | head -1)
     bin=$ndk/toolchains/llvm/prebuilt/$host_tag/bin
     echo "Building FFmpeg $version for $target with NDK at $ndk (API $android_api)"
+    # android_camera is FFmpeg 4.1's NDK camera input: it needs libcamera2ndk,
+    # which exists only from API 24. Nothing in the app uses it (footage comes
+    # from MediaStore, capture from the Kotlin camera intent), and it is not
+    # enabled below, so the archives never reference that library -- which is
+    # why crates/concat-media/build.rs does not link it either.
     # The x86_64 build is the one CI's emulators can run, never shipped:
     # FFmpeg's hand-written assembly is left out there, so the build needs
     # no assembler, and its speed is nobody's concern.
@@ -81,13 +86,15 @@ case "$target" in
       armv7-linux-androideabi) arch=(--arch=arm --cpu=armv7-a); clang_target=armv7a-linux-androideabi ;;
       x86_64-linux-android) arch=(--arch=x86_64 --disable-x86asm); clang_target=$target ;;
     esac
+    # FFmpeg android_camera requires libcamera2ndk (API 24+). Disable
+    # that optional input so the native binary can load on Android 6 (API 23).
     (cd "$build" && "$src/configure" "${common[@]}" \
       --target-os=android "${arch[@]}" \
       --sysroot="$ndk/toolchains/llvm/prebuilt/$host_tag/sysroot" \
       --cc="$bin/$clang_target$android_api-clang" \
       --cxx="$bin/$clang_target$android_api-clang++" \
       --ar="$bin/llvm-ar" --nm="$bin/llvm-nm" --ranlib="$bin/llvm-ranlib" --strip="$bin/llvm-strip" \
-      --enable-jni --enable-mediacodec \
+      --enable-jni --enable-mediacodec --disable-indev=android_camera \
       --extra-cflags="-fno-omit-frame-pointer" \
       --extra-ldflags="-Wl,-z,max-page-size=16384")
     ;;

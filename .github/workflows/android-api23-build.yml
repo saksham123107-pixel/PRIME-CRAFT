@@ -1,14 +1,28 @@
-name: PRIME CRAFT Android 10–16 release build
+name: PRIME CRAFT Android 6–16 release build
 
 on:
   push:
     branches:
-      - android-6-api23-compat
+      - android-api23-android6-16
+      - main
+    # A tag builds that tag, and attaches the APKs to a GitHub Release: a
+    # workflow artifact needs a GitHub login to download, a release asset does
+    # not, which is the difference between "the team can test it" and "anyone
+    # can install it".
+    tags:
+      - "v*"
+  pull_request:
+    branches:
       - main
   workflow_dispatch:
 
 permissions:
-  contents: read
+  # read for the checkout; write to attach the APKs to the release on a tag
+  contents: write
+
+concurrency:
+  group: prime-craft-android-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   android:
@@ -18,6 +32,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - abi: arm64-v8a
@@ -33,6 +48,7 @@ jobs:
           distribution: temurin
           # What the release workflow uses, and what AGP 9 / Gradle 9 expect.
           java-version: "21"
+          cache: gradle
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
@@ -54,12 +70,68 @@ jobs:
           targets: ${{ matrix.rust_target }}
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --version 4.1.2 --locked
-      - name: Build FFmpeg for Android API 29
+      - name: Build FFmpeg for Android API 23
         working-directory: src
-        run: bash scripts/ffmpeg-mobile.sh ${{ matrix.rust_target }}
+        run: ANDROID_API=23 bash scripts/ffmpeg-mobile.sh ${{ matrix.rust_target }}
       - name: Fetch sherpa-onnx Android runtime
         working-directory: src
         run: bash scripts/sherpa-mobile.sh ${{ matrix.rust_target }}
+      - id: v
+        name: Resolve version
+        # The APK calls itself what gradle.properties says, so a tag must say
+        # the same thing: publishing v0.0.5-beta as an APK still named
+        # 0.0.4-beta would carry the older version code, and Android installs
+        # that as a second app or refuses it - never as the update.
+        run: |
+          listed="$(sed -n 's/^capcraft\.version=//p' src/crates/capcraft-android/android/gradle.properties)"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then v="${GITHUB_REF_NAME#v}"; else v="$listed"; fi
+          if ! printf '%s' "$v" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'; then
+            echo "::error::'$v' is not a version like 1.2.3 or 1.2.3-beta"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$v" != "$listed" ]; then
+            echo "::error title=Version mismatch::the tag is v$v but gradle.properties says capcraft.version=$listed: set it (and capcraft.versionCode) before tagging"
+            exit 1
+          fi
+          echo "version=$v" >>"$GITHUB_OUTPUT"
+          echo "### building v$v" >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Configure release signing
+        # The four repository secrets, validated before a single line of the
+        # build runs - the same check `release.yml` makes. Gradle now refuses a
+        # release build without a keystore (build.gradle.kts), so the failure
+        # would come 40 minutes later without this, and on a pull request it
+        # cannot come at all: a fork's PR has no secrets. The check is
+        # therefore skipped for a PR, which builds debug-signed and publishes
+        # nothing.
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.CAPCRAFT_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.CAPCRAFT_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.CAPCRAFT_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.CAPCRAFT_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing required GitHub Actions secret: CAPCRAFT_${name}"
+              exit 1
+            fi
+          done
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode >"$RUNNER_TEMP/prime-craft-release.jks"
+          if [ ! -s "$RUNNER_TEMP/prime-craft-release.jks" ]; then
+            echo "::error::The release keystore secret did not decode to a valid file"
+            exit 1
+          fi
+          keytool -list -keystore "$RUNNER_TEMP/prime-craft-release.jks" \
+            -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          {
+            echo "CAPCRAFT_KEYSTORE=$RUNNER_TEMP/prime-craft-release.jks"
+            echo "CAPCRAFT_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "CAPCRAFT_KEY_ALIAS=$KEY_ALIAS"
+            echo "CAPCRAFT_KEY_PASSWORD=$KEY_PASSWORD"
+          } >>"$GITHUB_ENV"
+
       - name: Build release APK
         id: apk
         working-directory: src
@@ -69,16 +141,40 @@ jobs:
           cd crates/capcraft-android/android
           # --stacktrace and --info: a failing build must say why. The log is
           # kept so the annotation below can carry the error itself.
+          # A pull request from a fork has no secrets, so it is built unsigned:
+          # what a PR proves is that the code compiles and the APK packs, not
+          # that it can be published. Only a branch or a tag build is signed.
+          unsigned=""
+          if [ "${{ github.event_name }}" = pull_request ]; then unsigned="-Pcapcraft.unsigned=true"; fi
           bash ./gradlew --no-daemon --stacktrace --info assembleRelease \
-            -Pcapcraft.abis=${{ matrix.abi }} 2>&1 | tee "$GITHUB_WORKSPACE/gradle-${{ matrix.abi }}.log"
+            -Pcapcraft.abis=${{ matrix.abi }} \
+            "-Pcapcraft.version=${{ steps.v.outputs.version }}" \
+            $unsigned \
+            2>&1 | tee "$GITHUB_WORKSPACE/gradle-${{ matrix.abi }}.log"
           status=${PIPESTATUS[0]}
           exit $status
+      - name: Check the APK's signature
+        if: github.event_name != 'pull_request'
+        # Says in one line which key the APK was signed with, and fails a tag
+        # build signed with the debug key: that APK installs, but it cannot be
+        # updated by a later build signed with the release key.
+        run: |
+          apksigner="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/ | sort -V | tail -n 1)apksigner"
+          apk="$(ls src/crates/capcraft-android/android/app/build/outputs/apk/release/*.apk | head -n 1)"
+          "$apksigner" verify --print-certs "$apk" | sed -n '1,6p'
+          if "$apksigner" verify --print-certs "$apk" | grep -qi 'Android Debug'; then
+            if [ "$GITHUB_REF_TYPE" = tag ]; then
+              echo "::error title=Debug-signed release::the APK is signed with the Android debug key, not the release key"
+              exit 1
+            fi
+            echo "::warning::the APK is signed with the Android debug key"
+          fi
       - name: Publish the Gradle failure
         if: failure()
         # The job log and the artifact both sit on blob storage that is not
         # always reachable; annotations are served by the API, so the error is
         # copied into them verbatim (.github/scripts/annotate-gradle-failure.sh).
-        run: bash .github/scripts/annotate-gradle-failure.sh "$GITHUB_WORKSPACE/gradle-${{ matrix.abi }}.log" ${{ matrix.abi }}
+        run: bash .github/scripts/annotate-gradle-failure.sh "$GITHUB_WORKSPACE/gradle-${{ matrix.abi }}.log" ${{ matrix.abi }} || true
       - name: Show the Gradle failure in the summary
         if: failure()
         run: |
@@ -98,6 +194,32 @@ jobs:
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
-          name: prime-craft-android-10plus-${{ matrix.abi }}
+          name: prime-craft-android-6plus-${{ matrix.abi }}
           path: src/crates/capcraft-android/android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+      # Public download, no account needed. The release is created here on the
+      # first ABI and added to by the next, so one job's failure does not hide
+      # the other's APK.
+      - name: Attach the APK to the release
+        # On failure too: a job that cannot create its release must not hide the
+        # other ABI's APK, and whatever built is worth publishing.
+        if: always() && startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag \
+                 --title "PRIME CRAFT $tag" \
+                 --notes "PRIME CRAFT \`$tag\`, built for Android 6.0 (API 23) and newer.
+
+          | APK | Phones |
+          |---|---|
+          | \`prime-craft-$tag-arm64-v8a.apk\` | 64-bit ARM — almost every phone since 2016 |
+          | \`prime-craft-$tag-armeabi-v7a.apk\` | 32-bit ARM — older phones; no ONNX features |
+
+          Install the arm64-v8a APK unless the phone is 32-bit only. Enable \"install unknown apps\" for the browser or file manager you download with."
+          for apk in src/crates/capcraft-android/android/app/build/outputs/apk/release/*.apk; do
+            cp "$apk" "prime-craft-$tag-${{ matrix.abi }}.apk"
+            gh release upload "$tag" "prime-craft-$tag-${{ matrix.abi }}.apk" --repo "$GITHUB_REPOSITORY" --clobber
+          done
