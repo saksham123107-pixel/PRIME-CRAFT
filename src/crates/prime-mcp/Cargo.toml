@@ -11,7 +11,8 @@ concat-project = { workspace = true, features = ["schema"] }
 concat-effects.workspace = true
 # The app's own session: same commands, same undo, same saved document.
 concat-host.workspace = true
-serde.workspace = true
+# serde is not a workspace dependency here; the crates that need it name it.
+serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 schemars.workspace = true
 ureq = "2"
