@@ -1983,16 +1983,19 @@ impl WgpuCompositor {
         // so a project carrying one carries no extra cost per frame - which
         // is what keeps the preview, and the interface around it, up to
         // speed on a phone whose driver will not run the pass.
-        let Some(plan) = self.planned(plan) else {
-            return None;
+        // Owned when something was taken out of it, so the borrow of `self`
+        // ends before the frame is drawn with it.
+        let planned = match self.planned(plan) {
+            Some(std::borrow::Cow::Owned(plain)) => plain,
+            _ => return self.texture_of_plan(plan),
         };
-        self.texture_of_plan(&plan)
+        self.texture_of_plan(&planned)
     }
 
     /// `plan`, or the same frame planned without the treatments this device
     /// has refused - `None` when it has refused none, because then the plan
     /// is already the frame asked for and cloning it would only cost.
-    fn planned(&self, plan: &FramePlan) -> Option<std::borrow::Cow<'_, FramePlan>> {
+    fn planned<'a>(&self, plan: &'a FramePlan) -> Option<std::borrow::Cow<'a, FramePlan>> {
         let refused = plan
             .treatments
             .iter()
@@ -3830,10 +3833,8 @@ impl Compositor for WgpuCompositor {
         // the frame is never drawn twice for it: `planned` takes it out
         // before anything is drawn. What is left for the error scope below
         // is the case this frame is the first to meet.
-        if let Some(plain) = self.planned(&tried)
-            && matches!(plain, std::borrow::Cow::Owned(_))
-        {
-            tried = plain.into_owned();
+        if let Some(std::borrow::Cow::Owned(plain)) = self.planned(&tried) {
+            tried = plain;
         }
         let (draws, vertices) = self.prepare(&tried);
         self.write_vertices(&vertices);
