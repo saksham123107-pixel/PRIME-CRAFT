@@ -91,3 +91,48 @@ fn the_editing_tool_takes_a_list_of_commands() {
     );
     assert_eq!(tool["inputSchema"]["required"][0], "commands");
 }
+
+/// A project opens, takes an edit the way a prompt would send it, and saves
+/// the same `concat.json` the app reads back. This is the whole promise of
+/// the crate in one test: the AI path and the finger path are one path.
+#[test]
+fn a_project_opens_takes_an_edit_and_saves() {
+    let root = std::env::temp_dir().join(format!("prime-mcp-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("a project folder");
+
+    // No document yet: a folder made moments ago.
+    let mut project = project::Project::open(root.to_str().expect("a path")).expect("opens");
+    // A track, added the way the app adds one, through a command.
+    project
+        .edit(&[Command::AddTrack { bottom: false }])
+        .expect("adds a track");
+
+    // The document on disk is what a model is shown and what the app reads.
+    let saved = std::fs::read_to_string(root.join("concat.json")).expect("wrote the document");
+    let document: Value = serde_json::from_str(&saved).expect("it is JSON");
+    assert!(
+        document.get("timelines").is_some(),
+        "the saved document has the timeline the app opens"
+    );
+    assert_eq!(
+        project.read()["timelines"]
+            .as_array()
+            .map(|timelines| timelines.len()),
+        Some(1),
+        "one timeline"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A prompt with nothing in it is refused rather than saved as a no-op: an
+/// empty edit that still rewrites the project is a change nobody asked for.
+#[test]
+fn an_empty_edit_is_refused() {
+    let root = std::env::temp_dir().join(format!("prime-mcp-empty-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("a folder");
+    let mut project = project::Project::open(root.to_str().expect("a path")).expect("opens");
+    assert!(project.edit(&[]).is_err());
+    let _ = std::fs::remove_dir_all(&root);
+}
