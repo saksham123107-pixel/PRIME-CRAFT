@@ -14,6 +14,7 @@
 //! are the same edit - same commands, same undo, same saved document.
 
 pub mod agent;
+pub mod guide;
 pub mod project;
 pub mod tools;
 

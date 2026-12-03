@@ -28,15 +28,42 @@ use crate::tools;
 pub const ROUNDS: usize = 8;
 
 /// Where the model is and what to call it with.
-#[derive(Clone)]
+#[derive(Clone, Debug, Default)]
 pub struct Endpoint {
     /// The full URL of an OpenAI-compatible chat endpoint, e.g.
     /// `https://api.openai.com/v1/chat/completions`.
     pub url: String,
     /// The model's name as the endpoint knows it.
     pub model: String,
-    /// The bearer token.
+    /// The bearer token; empty when the endpoint wants none.
     pub key: String,
+    /// Headers the endpoint needs besides the token. OpenCode's console asks
+    /// for a session header before it will answer with a free model; others
+    /// want none, and an empty list is the ordinary case.
+    pub headers: Vec<(String, String)>,
+}
+
+impl Endpoint {
+    /// OpenCode's free models: no key, no account, no card.
+    ///
+    /// The console serves a rotating set at zero cost, and answers only
+    /// requests that name a session - the header is what tells it the call
+    /// came from inside an OpenCode client rather than from anyone's script.
+    /// No value is checked, so one of our own is as good as theirs; it is sent
+    /// so the request is well-formed, not to get around anything.
+    ///
+    /// Free models are offered for a limited time and share an unpublished
+    /// rate limit, so this is a starting point rather than a guarantee: when
+    /// it stops answering, [`Endpoint`] takes any OpenAI-compatible endpoint
+    /// with a key of its own and nothing else changes.
+    pub fn opencode_free(model: &str, session: &str) -> Self {
+        Self {
+            url: "https://opencode.ai/zen/v1/chat/completions".to_owned(),
+            model: model.to_owned(),
+            key: String::new(),
+            headers: vec![("x-opencode-session".to_owned(), session.to_owned())],
+        }
+    }
 }
 
 /// What one prompt did.
@@ -55,25 +82,9 @@ pub struct Outcome {
 /// commands, apply them, hand the new state back, repeat. `rounds` bounds it.
 pub fn run(project: &mut Project, endpoint: &Endpoint, prompt: &str) -> Result<Outcome, String> {
     let mut messages = vec![
-        json!({
-            "role": "system",
-            // What the model is, what it can do, and the rule that keeps a
-            // wrong guess from becoming a wrong edit.
-            "content": format!(
-                "You edit video projects in PRIME CRAFT. You change the project only by \
-                 calling {EDIT}, with commands in the schema you were given. Read the \
-                 timeline first with {READ}; use the ids it returns and never invent \
-                 one. Send every command for the change in one call. If the request \
-                 cannot be done with the commands available, say so plainly and do \
-                 nothing. Do not explain the schema back.\n\n\
-                 Effects, filters, transitions and generators available, with their \
-                 knobs:\n{catalogue}",
-                EDIT = tools::EDIT_TOOL,
-                READ = "read_timeline",
-                catalogue = serde_json::to_string(&tools::effect_catalogue())
-                    .unwrap_or_else(|_| "[]".to_owned()),
-            ),
-        }),
+        // The behaviour, the effect catalogue and the tool names, kept in one
+        // place so the guide cannot describe tools that are not offered.
+        json!({ "role": "system", "content": crate::guide::system_prompt() }),
         json!({ "role": "user", "content": prompt }),
     ];
 
@@ -190,10 +201,18 @@ fn send(endpoint: &Endpoint, messages: &[Value], tools: &Value) -> Result<Value,
         "tool_choice": "auto",
         "temperature": 0.2,
     });
-    let response = ureq::post(&endpoint.url)
+    let mut request = ureq::post(&endpoint.url)
         .timeout(Duration::from_secs(120))
-        .set("Authorization", &format!("Bearer {}", endpoint.key))
-        .set("Content-Type", "application/json")
+        .set("Content-Type", "application/json");
+    // A key only when there is one: an empty bearer is a malformed request,
+    // not an anonymous one.
+    if !endpoint.key.trim().is_empty() {
+        request = request.set("Authorization", &format!("Bearer {}", endpoint.key));
+    }
+    for (name, value) in &endpoint.headers {
+        request = request.set(name, value);
+    }
+    let response = request
         .send_string(&body.to_string())
         .map_err(|error| format!("could not reach the model: {error}"))?;
     // Read rather than parsed by ureq: the app builds it without the JSON

@@ -20,6 +20,9 @@ use serde_json::{json, Value};
 /// several clips at once should be.
 pub const EDIT_TOOL: &str = "edit_timeline";
 
+/// The reading tool's name.
+pub const READ_TOOL: &str = "read_timeline";
+
 /// The commands a model may send, as a JSON Schema.
 ///
 /// Generated from [`Command`] itself, so the descriptions are the engine's

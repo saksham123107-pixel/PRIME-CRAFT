@@ -139,3 +139,42 @@ fn an_empty_edit_is_refused() {
     assert!(project.edit(&[]).is_err());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// The guide names the tools the model is actually given. A rename that
+/// reached one but not the other would leave the model told about a tool it
+/// does not have.
+#[test]
+fn the_guide_names_the_tools_that_exist() {
+    let system = guide::system_prompt();
+    assert!(system.contains(tools::EDIT_TOOL), "the guide never names the editing tool");
+    assert!(system.contains(tools::READ_TOOL), "the guide never names the reading tool");
+    // And the tools are the ones offered, under the same names.
+    assert_eq!(tools::edit_tool()["name"], tools::EDIT_TOOL);
+}
+
+/// The guide carries the effect catalogue, so a model reading the rules can
+/// also read what it may apply - one prompt, not two.
+#[test]
+fn the_guide_carries_the_catalogue() {
+    let system = guide::system_prompt();
+    assert!(
+        system.contains("concat.adjust"),
+        "the guide does not list the adjustment layer's package"
+    );
+    assert!(system.contains("exposure"), "the guide does not list its knobs");
+}
+
+/// OpenCode's free tier answers only requests that name a session. The
+/// endpoint carries that header and no bearer token - an empty one is a
+/// malformed request rather than an anonymous one.
+#[test]
+fn the_free_endpoint_names_a_session_and_no_key() {
+    let endpoint = agent::Endpoint::opencode_free("deepseek-v4-flash-free", "prime-craft-1");
+    assert_eq!(endpoint.model, "deepseek-v4-flash-free");
+    assert!(endpoint.key.is_empty(), "no key is sent");
+    assert_eq!(
+        endpoint.headers,
+        vec![("x-opencode-session".to_owned(), "prime-craft-1".to_owned())]
+    );
+    assert!(endpoint.url.starts_with("https://opencode.ai/"), "{}", endpoint.url);
+}
