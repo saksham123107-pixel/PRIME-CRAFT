@@ -69,7 +69,7 @@ pub fn system_prompt() -> String {
     format!(
         "{BEHAVIOUR}\n\n# Available effects\n\n```json\n{catalogue}\n```\n\n\
          # Your tools\n\n- `{edit}`: apply a list of commands, as one undo step.\n\
-         - `read`: the project as saved: clips, ids, times, effects.\n",
+         - `{read}`: the project as saved: clips, ids, times, effects.\n",
         edit = tools::EDIT_TOOL,
         read = tools::READ_TOOL,
     )
