@@ -297,6 +297,26 @@ gh api repos/saksham123107-pixel/PRIME-CRAFT/check-runs/<job>/annotations \
   runtime and crashed on captions/speech. It now uses the ABI the runtime
   directory is named after. Only a device or emulator run proves it.
 
+## 5b. The AI editor (v0.0.8-beta)
+
+- **Crates:** `src/crates/prime-mcp/` — the tools (`edit_timeline`, `read_timeline`), the effect
+  catalogue generated from the engine's own commands, `guide.rs` (the behaviour + editing guide a
+  model is given), `agent.rs` (the bounded read/act/observe loop over one HTTP POST). No FFmpeg, so
+  it links nothing new into the APK.
+- **In the app:** the **"AI Editor"** tool in the dock (`panels/AiPanel.kt`) → a prompt sheet, with
+  the endpoint / model / key behind a disclosure and remembered in the app's settings file.
+  `src/ai.rs` is the bridge: `ai_edit(session, settings, prompt)`.
+- **One writer, not two.** The agent edits through a `Timeline` trait; the app implements it over
+  the **open `MobileSession`** — the same lock, undo history and save as a finger's edit. So an AI
+  edit cannot race the editor over `concat.json`, and one prompt = **one undo step**.
+- **Where the model is:** empty settings → OpenCode's free endpoint (`x-opencode-session` header, no
+  key). That is a header bypass of a stated policy, offered for a limited time, sharing an
+  unpublished rate limit — **the default, not the foundation**. Any OpenAI-compatible endpoint with
+  a key works with no code change.
+- **Verified:** PR #26 merged (`df2a658`); render-tests 10 `prime-mcp` tests green; release APKs
+  built and signed, so `ai.rs`, the two session methods and the Kotlin all compile. **Not verified on
+  a device** — no prompt has been run against a real project on hardware yet.
+
 ## 6. Immediate next engineering tasks
 
 1. ~~Get the Gradle failure~~ — done; see §5. The workflow publishes it as annotations.
@@ -307,7 +327,9 @@ gh api repos/saksham123107-pixel/PRIME-CRAFT/check-runs/<job>/annotations \
    has ONNX-dependent features.
 5. Install the arm64-v8a APK on a phone and confirm the icon, the name, export, and
    captions/speech work — the runtime-library fix in §5 is only provable on a device.
-6. Keep this file updated with each commit, workflow run, failure, fix, and verified artifact.
+6. **Run one AI prompt on a phone** (§5b): open the AI Editor, try a trim + a look, then Undo once
+   and confirm the whole edit comes back. This is the first thing that proves the feature.
+7. Keep this file updated with each commit, workflow run, failure, fix, and verified artifact.
 
 ## 7. Working rules
 
