@@ -2620,3 +2620,48 @@ fn a_treatment_that_draws_is_kept() {
     assert_eq!((texture.width(), texture.height()), (8, 8));
     assert!(!gpu.treatment_blank, "a working grade is not flagged");
 }
+
+/// A treatment the device has refused costs the look once, and nothing a
+/// frame after it. A frame that had to be drawn, found wrong, and drawn again
+/// would double the work of every frame of the project - which on a phone is
+/// felt as lag in the preview and in the interface around it, and is not a
+/// wrong pixel that a picture test can see.
+///
+/// This counts the draws, not the pixels: the frames are right either way.
+#[test]
+fn a_refused_treatment_is_not_drawn_again_frame_after_frame() {
+    let Some(mut gpu) = gpu() else { return };
+    let mut broken = package("test.counted", INVERT, "", &[], 1.0);
+    broken.key = "test.counted@1#garbage".to_owned();
+    broken.source = Arc::from("this is not a shader");
+    let plan = treated_plan(8, 8, vec![broken]);
+
+    // The first frame is the one that meets the refusal.
+    let _ = gpu.render(&plan);
+    let after_first = gpu.composites;
+    // From then on the treatment is known to be refused, so it is planned
+    // away before anything is drawn: one composite per frame, not two.
+    for i in 0..4 {
+        let _ = gpu.render(&plan);
+        assert_eq!(
+            gpu.composites,
+            after_first + i + 1,
+            "frame {} drew the frame more than once",
+            i + 1
+        );
+    }
+    for i in 0..4 {
+        let _ = gpu.render_texture(&plan);
+        assert_eq!(
+            gpu.composites,
+            after_first + 5 + i,
+            "preview frame {} drew the frame more than once",
+            i + 1
+        );
+    }
+    assert!(
+        !gpu.refused_treatments.is_empty(),
+        "the refusal is remembered, which is what makes the rest free"
+    );
+    assert!(!gpu.is_dead());
+}
