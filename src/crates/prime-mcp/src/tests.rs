@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah and Concat contributors
+
+//! What the tools promise a model: the commands it is offered are the ones
+//! the engine accepts, and every effect the app can draw is among them.
+
+use super::*;
+
+use concat_project::Command;
+use serde_json::Value;
+
+/// The schema handed to a model is generated from `Command` itself. If a
+/// command were renamed or lost its doc comment, a model would be told
+/// something the engine does not accept - this fails instead.
+#[test]
+fn the_schema_is_the_engines_own_commands() {
+    let schema = tools::command_schema();
+    let text = schema.to_string();
+
+    // Every command the engine has appears, spelled as it is applied. These
+    // are the ones a prompt uses most; the check is that they come from the
+    // type rather than a list kept here by hand.
+    for op in [
+        "trimClip",
+        "updateClip",
+        "addTextClip",
+        "setClipKey",
+        "setClipTransform",
+        "splitClips",
+        "removeClips",
+        "addLayerClip",
+    ] {
+        assert!(
+            text.contains(&format!("\"{op}\"")),
+            "{op} is missing from the schema a model is given"
+        );
+    }
+    // An array of commands, since one call carries a whole prompt's worth.
+    assert_eq!(
+        schema.get("type").and_then(|kind| kind.as_str()),
+        Some("array")
+    );
+}
+
+/// A command with knobs a model can fill is described from the command's own
+/// doc comments, not from a parallel description that could drift.
+#[test]
+fn commands_carry_their_own_descriptions() {
+    let text = tools::command_schema().to_string();
+    assert!(
+        text.contains("description"),
+        "the schema has no descriptions for a model to read"
+    );
+}
+
+/// Every effect the build can draw is offered, with its knobs. A package the
+/// app gains is a knob a model can set without this crate changing.
+#[test]
+fn every_effect_the_app_can_draw_is_offered() {
+    let catalogue = tools::effect_catalogue();
+    let listed = catalogue.as_array().expect("a list of packages");
+    assert!(!listed.is_empty(), "the catalogue came back empty");
+
+    // The adjustment layer's package, which the whole preview saga turned on:
+    // if a model cannot name it, it cannot apply it.
+    let adjust = listed
+        .iter()
+        .find(|package| package["id"] == "concat.adjust")
+        .expect("the adjustment layer's package");
+    let params = adjust["params"].as_array().expect("its knobs");
+    assert!(!params.is_empty(), "an adjustment layer with no knobs");
+    assert!(
+        params.iter().any(|knob| knob["key"] == "exposure"),
+        "exposure is not offered as a knob"
+    );
+    // A knob a model is told the range of, so it does not invent one.
+    assert!(
+        params
+            .iter()
+            .all(|knob| knob.get("min").is_some() && knob.get("max").is_some()),
+        "every knob says what it ranges over"
+    );
+}
+
+/// The editing tool is one call carrying a list, which is what makes a
+/// prompt one undo step.
+#[test]
+fn the_editing_tool_takes_a_list_of_commands() {
+    let tool = tools::edit_tool();
+    assert_eq!(tool["name"], tools::EDIT_TOOL);
+    assert_eq!(
+        tool["inputSchema"]["properties"]["commands"]["type"],
+        "array"
+    );
+    assert_eq!(tool["inputSchema"]["required"][0], "commands");
+}
+
+/// A project opens, takes an edit the way a prompt would send it, and saves
+/// the same `concat.json` the app reads back. This is the whole promise of
+/// the crate in one test: the AI path and the finger path are one path.
+#[test]
+fn a_project_opens_takes_an_edit_and_saves() {
+    let root = std::env::temp_dir().join(format!("prime-mcp-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("a project folder");
+
+    // No document yet: a folder made moments ago.
+    let mut project = project::Project::open(root.to_str().expect("a path")).expect("opens");
+    // A track, added the way the app adds one, through a command.
+    project
+        .edit(&[Command::AddTrack { bottom: false }])
+        .expect("adds a track");
+
+    // The document on disk is what a model is shown and what the app reads.
+    let saved = std::fs::read_to_string(root.join("concat.json")).expect("wrote the document");
+    let document: Value = serde_json::from_str(&saved).expect("it is JSON");
+    assert!(
+        document.get("timelines").is_some(),
+        "the saved document has the timeline the app opens"
+    );
+    assert_eq!(
+        project.read()["timelines"]
+            .as_array()
+            .map(|timelines| timelines.len()),
+        Some(1),
+        "one timeline"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A prompt with nothing in it is refused rather than saved as a no-op: an
+/// empty edit that still rewrites the project is a change nobody asked for.
+#[test]
+fn an_empty_edit_is_refused() {
+    let root = std::env::temp_dir().join(format!("prime-mcp-empty-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("a folder");
+    let mut project = project::Project::open(root.to_str().expect("a path")).expect("opens");
+    assert!(project.edit(&[]).is_err());
+    let _ = std::fs::remove_dir_all(&root);
+}

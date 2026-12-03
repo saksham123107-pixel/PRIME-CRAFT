@@ -1,0 +1,23 @@
+[package]
+name = "prime-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "The editing tools an AI works with: the engine's commands and effect catalogue as MCP tools, and the loop that lets a project be edited by prompt."
+
+[dependencies]
+concat-project = { workspace = true, features = ["schema"] }
+concat-effects.workspace = true
+# Deliberately NOT concat-host: it brings FFmpeg, ONNX and a speech runtime,
+# and this crate is wanted inside the APK and compiled in CI without any of
+# them. Opening and saving a project is a JSON read and a file write.
+# serde is not a workspace dependency here; the crates that need it name it.
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+schemars.workspace = true
+ureq = "2"
+log = "0.4"
+
+[lints]
+workspace = true

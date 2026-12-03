@@ -67,6 +67,44 @@ because the NDK exposes it only from 24. Both ABIs build and pass in CI.
 
 ## 5. Latest verified Release build status
 
+### v0.0.7-beta — a refused treatment is planned away, not drawn twice (2026-12-02)
+
+Download: <https://github.com/saksham123107-pixel/PRIME-CRAFT/releases/latest>
+(`prime-craft-v0.0.7-beta-arm64-v8a.apk`, 96,584,703 B; `…-armeabi-v7a.apk`,
+81,626,652 B; both release-key signed; `/releases/latest` → 302, asset → 302).
+Merge PR #23 → `7a7c227`.
+
+**The report:** `v0.0.6-beta` felt laggy, with a delayed preview and a laggy
+UI.
+
+**Cause: a regression in #21, mine.** The black-preview guard drew the whole
+frame, found the treatment had not been applied, and **drew all of it
+again** - on every frame of a project carrying an adjustment layer, for as
+long as the project was open. Double the preview's rendering work,
+continuously: preview lag, delay, and UI lag (the work sits on the one
+preview thread, behind the session lock the interface takes). No pixel was
+wrong, which is why every picture test was green.
+
+**The fix.** A treatment is keyed by the fingerprint the pipeline cache
+already uses (`pass.key`: package, version, shader source - not the knobs,
+the instant or the strength). `refused_treatments` remembers a refusal once;
+`prepare()` consults it **before** drawing; `render_texture()` and `render()`
+plan the frame without the refused treatment from the start. One draw per
+frame, and the same picture a drag already shows. The first frame to meet a
+refusal hands back the picture it already drew instead of drawing it again.
+
+**The cost is now asserted, not assumed.**
+`a_refused_treatment_is_not_drawn_again_frame_after_frame` counts
+`composites`: one for the first frame, then exactly one per frame, on both
+the read-back and texture paths. A picture test cannot catch this class of
+bug. Suite: **114 passed, 0 failed, 1 ignored**.
+
+**What this does not do.** It does not make a refused treatment draw. On such
+a device the look still does not appear - that is #21's trade, and it stands.
+If lag remains on `v0.0.7-beta`, the cause is elsewhere (decode, or the
+per-frame bitmap copy at 1080p, 8 MB a frame) and the log line to read is
+`PrimeCraft`: `preview %.1f fps at %dx%d, %d frames skipped`.
+
 ### v0.0.6-beta — a treatment the driver refuses is drawn without, not black (2026-12-02)
 
 Download: <https://github.com/saksham123107-pixel/PRIME-CRAFT/releases/latest>
