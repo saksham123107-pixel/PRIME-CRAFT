@@ -13,6 +13,7 @@
 //! INTERNET permission. No second async runtime, no HTTP client the app does
 //! not already carry.
 
+use std::io::Read;
 use std::time::Duration;
 
 use concat_project::Command;
@@ -195,7 +196,13 @@ fn send(endpoint: &Endpoint, messages: &[Value], tools: &Value) -> Result<Value,
         .set("Content-Type", "application/json")
         .send_string(&body.to_string())
         .map_err(|error| format!("could not reach the model: {error}"))?;
+    // Read rather than parsed by ureq: the app builds it without the JSON
+    // feature, which is why it reads its own model downloads the same way.
+    let mut body = String::new();
     response
-        .into_json::<Value>()
+        .into_reader()
+        .read_to_string(&mut body)
+        .map_err(|error| format!("the model's answer stopped partway: {error}"))?;
+    serde_json::from_str(&body)
         .map_err(|error| format!("the model's answer was not JSON: {error}"))
 }
