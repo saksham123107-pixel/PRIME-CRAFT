@@ -25,6 +25,9 @@ concat-host.workspace = true
 concat-text.workspace = true
 concat-speech.workspace = true
 concat-vision.workspace = true
+# The AI editor (src/ai.rs): the agent, its tools and the guide it is given.
+# Kept free of FFmpeg, so the phone does not link anything new for it.
+prime-mcp = { path = "../prime-mcp" }
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 thiserror.workspace = true

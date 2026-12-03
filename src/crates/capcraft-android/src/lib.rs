@@ -33,6 +33,7 @@ use concat_host::{AppDirs, Titles};
 
 #[cfg(target_os = "android")]
 pub mod android;
+pub mod ai;
 pub mod background;
 pub mod beats;
 pub mod body;

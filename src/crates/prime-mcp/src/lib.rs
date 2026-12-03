@@ -22,4 +22,4 @@ pub mod tools;
 mod tests;
 
 pub use agent::{Endpoint, Outcome, run};
-pub use project::Project;
+pub use project::{Project, Timeline};

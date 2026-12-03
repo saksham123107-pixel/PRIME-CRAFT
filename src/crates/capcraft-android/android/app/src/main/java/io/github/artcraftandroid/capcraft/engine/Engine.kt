@@ -17,6 +17,14 @@ object Threads {
 
     /** Timeline filmstrips, waveforms and covers. */
     val thumbnails: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(2)
+
+    /**
+     * The AI editor: one prompt at a time, on its own, so a model that thinks
+     * for a minute never holds up an edit, a frame or an export. It writes to
+     * the session through the same single lane edits use, one short call at a
+     * time.
+     */
+    val ai: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
 }
 
 /** A message for the user from anything the engine (or the system) threw. */

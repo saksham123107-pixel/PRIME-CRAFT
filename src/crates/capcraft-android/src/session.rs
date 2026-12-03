@@ -147,6 +147,40 @@ impl MobileSession {
         format!("capcraft-{}", self.gestures.fetch_add(1, Ordering::Relaxed))
     }
 
+    /// The project as the agent reads it: the document as it would be saved,
+    /// whole rather than summarised.
+    ///
+    /// The lock is taken and dropped here, so a model that thinks for a while
+    /// never holds the editor's state while it does.
+    pub(crate) fn view_of_project(&self) -> serde_json::Value {
+        self.lock().session.document()
+    }
+
+    /// Applies the agent's commands as one undo step, through the same path
+    /// every other edit takes, and says what changed.
+    ///
+    /// Returns the project after the edit, which is what the model is shown
+    /// next; [`MobileSession::view`] gives the app the matching
+    /// [`TimelineView`] once the call returns.
+    pub(crate) fn apply_ai(&self, commands: &[Command]) -> Result<serde_json::Value, MobileError> {
+        if commands.is_empty() {
+            return Err(MobileError::Failed("no commands to apply".to_owned()));
+        }
+        // One batch is one undo step, so an AI edit is undone as a whole
+        // rather than a command at a time.
+        let applied = commands.len();
+        let batch = Command::Batch {
+            commands: commands.to_vec(),
+        };
+        self.run(vec![batch])?;
+        // The same envelope a standalone project answers with, so the model
+        // is shown one shape whether the app is open or not.
+        Ok(serde_json::json!({
+            "applied": applied,
+            "timeline": self.view_of_project(),
+        }))
+    }
+
     /// Applies `commands` as one undo step and returns the new view.
     pub(crate) fn run(&self, commands: Vec<Command>) -> Result<TimelineView, MobileError> {
         let mut state = self.lock();

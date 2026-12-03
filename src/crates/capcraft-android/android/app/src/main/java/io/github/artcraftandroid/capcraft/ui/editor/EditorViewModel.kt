@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import io.github.artcraftandroid.capcraft.core.ClipView
+import io.github.artcraftandroid.capcraft.core.AiSettings
 import io.github.artcraftandroid.capcraft.core.MobileSession
 import io.github.artcraftandroid.capcraft.core.RowKind
 import io.github.artcraftandroid.capcraft.core.RowView
@@ -99,6 +100,8 @@ sealed interface Panel {
     data object BatchEdit : Panel
     data object Beats : Panel
     data object Stabilize : Panel
+    /** The AI editor: one sentence, and the prompt turns it into edits. */
+    data object Ai : Panel
 
     /** What a package picker applies to. */
     enum class Target { Clip, Layer }
@@ -110,6 +113,15 @@ private const val BEATS = "capcraftBeats"
 /** The app's settings file, and the linkage switch in it. */
 private const val SETTINGS = "capcraft-settings"
 private const val LINKAGE_KEY = "linkage"
+
+/** Where the AI editor points, remembered in the same file as the linkage switch. */
+private const val AI_URL = "aiUrl"
+private const val AI_MODEL = "aiModel"
+private const val AI_KEY = "aiKey"
+
+/** The app's settings file, for the AI editor's own keys. */
+private fun settings(app: Application) =
+    app.getSharedPreferences(SETTINGS, android.content.Context.MODE_PRIVATE)
 
 /** Where the timeline keeps its linkage note (the bridge's `LINKAGE`). */
 private const val LINKAGE_EXTRA = "capcraftLinkage"
@@ -150,6 +162,19 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     }
     var panel: Panel? by mutableStateOf(null)
     var message: String? by mutableStateOf(null)
+    /** The AI editor is thinking: its prompt is out and the answer is not back. */
+    var aiThinking by mutableStateOf(false)
+        private set
+    /** What the last prompt said when it finished, in the model's own words. */
+    var aiSaid: String? by mutableStateOf(null)
+        private set
+    /** The AI editor's settings, kept between prompts and between projects. */
+    var aiUrl by mutableStateOf(settings(app).getString(AI_URL, "").orEmpty())
+        private set
+    var aiModel by mutableStateOf(settings(app).getString(AI_MODEL, "").orEmpty())
+        private set
+    var aiKey by mutableStateOf(settings(app).getString(AI_KEY, "").orEmpty())
+        private set
     /** A long operation in progress, shown over the editor ("Importing"). */
     var busy: String? by mutableStateOf(null)
     var fullscreen by mutableStateOf(false)
@@ -358,6 +383,51 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                 if (selected != null && clip(selected!!) == null) selected = null
                 scheduleSave()
             }.onFailure { fail(it) }
+        }
+    }
+
+    /** Remembers where the AI editor points, so it is typed once, not every prompt. */
+    fun aiConfigure(url: String, model: String, key: String) {
+        aiUrl = url.trim()
+        aiModel = model.trim()
+        aiKey = key.trim()
+        settings(getApplication()).edit()
+            .putString(AI_URL, aiUrl).putString(AI_MODEL, aiModel).putString(AI_KEY, aiKey)
+            .apply()
+    }
+
+    /**
+     * Sends [prompt] to the AI editor and applies what comes back, as one undo step.
+     *
+     * Runs on [Threads.ai]: a model takes seconds to answer, and waiting for it
+     * on the edit lane would freeze the editor until it did. The engine writes
+     * to this same session while it works, so no other thread reads the
+     * project file and undo takes the AI's edit back as a whole.
+     */
+    fun aiEdit(prompt: String) {
+        val s = session ?: return
+        val text = prompt.trim()
+        if (text.isEmpty() || aiThinking) return
+        viewModelScope.launch {
+            aiThinking = true
+            aiSaid = null
+            val result = withContext(Threads.ai) {
+                runCatching {
+                    io.github.artcraftandroid.capcraft.core.aiEdit(
+                        s,
+                        AiSettings(url = aiUrl, model = aiModel, key = aiKey),
+                        text,
+                    )
+                }
+            }
+            result.onSuccess { reply ->
+                timeline = reply.view
+                if (selected != null && clip(selected!!) == null) selected = null
+                aiSaid = reply.said
+                scheduleSave()
+                message = if (reply.applied > 0) "AI: ${reply.applied} change(s)" else "The AI changed nothing"
+            }.onFailure { fail(it) }
+            aiThinking = false
         }
     }
 

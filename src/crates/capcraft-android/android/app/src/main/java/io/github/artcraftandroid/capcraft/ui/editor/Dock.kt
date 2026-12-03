@@ -253,6 +253,9 @@ private fun rootTools(vm: EditorViewModel): List<Tool> = listOfNotNull(
     } else {
         null
     },
+    // the AI editor sits first among the tools: one sentence, and the prompt
+    // does the work any of the others do by hand
+    Tool("ai", "AI Editor", LucideIcons.WandSparkles) { vm.panel = Panel.Ai },
     Tool("edit", "Edit", LucideIcons.Scissors) {
         vm.mainClipAtPlayhead()?.let { vm.select(it.id) } ?: run { vm.message = "Add a clip first" }
     },
