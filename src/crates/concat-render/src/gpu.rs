@@ -888,6 +888,18 @@ pub struct WgpuCompositor {
     /// caller draws it without the treatment rather than show it as though it
     /// were the look. See [`Compositor::render`].
     treatment_blank: bool,
+    /// The treatments this device refuses, by a key of what they carry. A
+    /// plan holding one of these is flagged in
+    /// [`WgpuCompositor::prepare`] before it is drawn, so the caller learns
+    /// the frame is missing its look without drawing the whole of it first
+    /// and then drawing all of it again.
+    ///
+    /// Remembering it is the point: a phone that refuses an adjustment
+    /// layer's pass refuses it every frame, and a compositor that only found
+    /// out after the fact doubled the work of every frame of the project for
+    /// as long as it was open - which is lag in the preview and in the
+    /// interface around it, not a wrong picture.
+    refused_treatments: std::collections::HashSet<u64>,
 }
 
 impl WgpuCompositor {
@@ -1547,6 +1559,7 @@ impl WgpuCompositor {
             uncaught: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             treatments_unavailable: false,
             treatment_blank: false,
+            refused_treatments: std::collections::HashSet::new(),
         }
     }
 
@@ -1632,7 +1645,13 @@ impl WgpuCompositor {
         self.see_through = plan.see_through();
         self.used.values_mut().for_each(|used| *used = 0);
         self.composites += 1;
-        self.treatment_blank = false;
+        // Learn it before the draw, not after: a treatment this device has
+        // already refused is not handed to it, and the caller is told the
+        // frame is missing its look without paying for the draw twice.
+        self.treatment_blank = plan
+            .treatments
+            .iter()
+            .any(|treatment| self.refused_treatments.contains(&treatment_key(treatment)));
         let (width, height) = (plan.width, plan.height);
         let seconds = plan.seconds();
         let mut treatments: Vec<&PlannedTreatment> = plan.treatments.iter().collect();
@@ -1686,12 +1705,15 @@ impl WgpuCompositor {
                 .any(|pass| self.refused.contains(&pass.key))
             {
                 self.treatment_blank = true;
-                log::warn!(
-                    "GPU composite at {:.3}s: a treatment on track {} carries a pass this \
-                     driver refused; the frame is drawn without the treatment",
-                    plan.seconds(),
-                    treatment.track
-                );
+                if self.refused_treatments.insert(treatment_key(treatment)) {
+                    log::warn!(
+                        "GPU composite at {:.3}s: a treatment on track {} carries a pass this \
+                         driver refused; this project's frames are drawn without their \
+                         treatments from now on",
+                        plan.seconds(),
+                        treatment.track
+                    );
+                }
             }
             ground = Some(if strength >= 1.0 {
                 treated
@@ -1955,27 +1977,34 @@ impl WgpuCompositor {
         if self.dead {
             return None;
         }
-        // A pass this draw refused for the first time never ran, so the look
-        // is missing: the frame to show is the picture without it, not one
-        // that claims a grade it does not have.
-        let refused_before = self.refused.len();
-        let texture = self.texture_of_plan(plan)?;
-        if !self.treatment_blank || self.refused.len() != refused_before {
-            return Some(texture);
+        // A treatment this device has already refused is not handed to it
+        // again, and not drawn and thrown away either: the frame is planned
+        // without it from the start. This is the frame a drag already shows,
+        // so a project carrying one carries no extra cost per frame - which
+        // is what keeps the preview, and the interface around it, up to
+        // speed on a phone whose driver will not run the pass.
+        let Some(plan) = self.planned(plan) else {
+            return None;
+        };
+        self.texture_of_plan(&plan)
+    }
+
+    /// `plan`, or the same frame planned without the treatments this device
+    /// has refused - `None` when it has refused none, because then the plan
+    /// is already the frame asked for and cloning it would only cost.
+    fn planned(&self, plan: &FramePlan) -> Option<std::borrow::Cow<'_, FramePlan>> {
+        let refused = plan
+            .treatments
+            .iter()
+            .any(|treatment| self.refused_treatments.contains(&treatment_key(treatment)));
+        if !refused {
+            return Some(std::borrow::Cow::Borrowed(plan));
         }
-        // Better the picture plainly than a frame the timeline never
-        // described: draw it again as the stack under the treatment, which
-        // is what a drag already shows and what `untreated` does for the
-        // read-back path. No pixel leaves the GPU to find out.
         let mut plain = plan.clone();
-        plain.treatments.clear();
-        self.treatment_blank = false;
-        log::warn!(
-            "GPU preview at {:.3}s: a treatment carries a pass this driver refused; \
-             drawing the frame without it",
-            plain.seconds()
-        );
-        self.texture_of_plan(&plain)
+        plain.treatments.retain(|treatment| {
+            !self.refused_treatments.contains(&treatment_key(treatment))
+        });
+        Some(std::borrow::Cow::Owned(plain))
     }
 
     /// [`WgpuCompositor::render_texture`] as it draws a plan, once: the ring's
@@ -3738,6 +3767,22 @@ impl WgpuCompositor {
 }
 
 /// A plan's canvas colour as the working space holds it: each eight-bit
+/// What a treatment is, for remembering that this device refuses it: the
+/// packages and versions its passes are built from, and nothing that changes
+/// from frame to frame - not the knobs, not the instant, not the strength.
+/// A treatment a person later re-grades is the same treatment carrying
+/// different values, and the passes it asks for are the same passes.
+fn treatment_key(treatment: &PlannedTreatment) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    treatment.track.hash(&mut hasher);
+    for pass in &treatment.effects {
+        pass.key.hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+/// The canvas as a render pass takes it: the same levels as the working
 /// level through the 2.4 gamma every picture is uploaded through, so the
 /// canvas and a still of the same colour come out the same, 1.0 SDR white;
 /// premultiplied by its alpha, as everything drawn over it is.
@@ -3781,24 +3826,27 @@ impl Compositor for WgpuCompositor {
         if dropped {
             tried.treatments.clear();
         }
-        // What this device had already refused before this frame is the one
-        // thing that makes a treatment "not applied" below; a pass refused
-        // for the first time during this draw says so through the error
-        // scope, as it always did.
-        let refused_before = self.refused.len();
+        // A treatment this device has refused before is not drawn at all, so
+        // the frame is never drawn twice for it: `planned` takes it out
+        // before anything is drawn. What is left for the error scope below
+        // is the case this frame is the first to meet.
+        if let Some(plain) = self.planned(&tried)
+            && matches!(plain, std::borrow::Cow::Owned(_))
+        {
+            tried = plain.into_owned();
+        }
         let (draws, vertices) = self.prepare(&tried);
         self.write_vertices(&vertices);
         let frame = self.render_and_read(tried.width, tried.height, &draws, clear_of(tried.canvas));
-        // A treatment skipped because this device refused one of its passes
-        // is missing from the frame, and no error will say so: the refusal
-        // was caught in the pass's own scope when it was first seen. That is
-        // what makes this frame not the one asked for. A pass this draw
-        // refused for the first time is reported by the scope above instead.
-        let blank = self.treatment_blank && self.refused.len() == refused_before;
         let refused = pollster::block_on(validation.pop());
         let exhausted = pollster::block_on(memory.pop());
         let errors = [exhausted, refused].into_iter().flatten();
-        let mut failed = frame.is_none() || blank;
+        // A treatment this frame found the device refusing was skipped, and
+        // the picture under it was drawn in its place: that is the frame to
+        // show - it is what `untreated` would draw - so it is handed back
+        // rather than drawn a second time. A frame planned without a
+        // treatment refused earlier already is the picture, and not failed.
+        let mut failed = frame.is_none() && !self.treatment_blank;
         for error in errors {
             log::error!(
                 "GPU composite at {:.3}s failed: {error}",
@@ -3814,6 +3862,10 @@ impl Compositor for WgpuCompositor {
             failed = true;
         }
         match frame {
+            // The picture, with the look this device will not draw left off
+            // it. `prepare` has said so; drawing it again would cost a frame
+            // that is already in hand.
+            Some(frame) if self.treatment_blank && !failed => return frame,
             Some(frame) if !failed => frame,
             _ => {
                 // A frame that only a treatment made undrawable - an
