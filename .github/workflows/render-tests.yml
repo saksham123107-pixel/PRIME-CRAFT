@@ -16,12 +16,18 @@ on:
     paths:
       - 'src/crates/concat-render/**'
       - 'src/crates/concat-core/**'
+      - 'src/crates/prime-mcp/**'
+      - 'src/Cargo.toml'
+      - 'src/Cargo.lock'
       - '.github/workflows/render-tests.yml'
   push:
     branches: [main]
     paths:
       - 'src/crates/concat-render/**'
       - 'src/crates/concat-core/**'
+      - 'src/crates/prime-mcp/**'
+      - 'src/Cargo.toml'
+      - 'src/Cargo.lock'
       - '.github/workflows/render-tests.yml'
 
 concurrency:
@@ -66,7 +72,7 @@ jobs:
           # software Vulkan driver CI installs segfaults with several of
           # them alive at once. Serial is slower and it is the difference
           # between a result and a crash.
-          if ! cargo test -p concat-render --no-fail-fast -- --test-threads 1 2>&1 | tee /tmp/test.log; then
+          if ! cargo test -p concat-render -p prime-mcp --no-fail-fast -- --test-threads 1 2>&1 | tee /tmp/test.log; then
             {
               echo '### The renderer'"'"'s tests failed'
               echo '```'
@@ -93,7 +99,7 @@ jobs:
           # cannot look like a pass.
           {
             grep -E '^test result:' /tmp/test.log
-            grep -E '^test gpu::tests::(a_treatment_whose_pass_is_refused_is_drawn_without_it|a_grade_that_changes_nothing_is_still_the_look|a_treatment_that_draws_is_kept|a_refused_treatment_is_not_drawn_again_frame_after_frame)' /tmp/test.log
+            grep -E '^test (gpu::tests::(a_treatment_whose_pass_is_refused_is_drawn_without_it|a_grade_that_changes_nothing_is_still_the_look|a_treatment_that_draws_is_kept|a_refused_treatment_is_not_drawn_again_frame_after_frame)|tests::)' /tmp/test.log
           } | sed 's/^ *//' | sed 's/%/%25/g' | paste -sd'\n' - \
             | sed ':a;N;$!ba;s/\n/%0A/g' > /tmp/did
           printf '::notice title=The renderer'"'"'s tests::%s\n' "$(cat /tmp/did)"

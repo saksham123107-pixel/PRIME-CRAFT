@@ -1,0 +1,21 @@
+[package]
+name = "prime-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "The editing tools an AI works with: the engine's commands and effect catalogue as MCP tools, and the loop that lets a project be edited by prompt."
+
+[dependencies]
+concat-project = { workspace = true, features = ["schema"] }
+concat-effects.workspace = true
+# The app's own session: same commands, same undo, same saved document.
+concat-host.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+schemars.workspace = true
+ureq = "2"
+log = "0.4"
+
+[lints]
+workspace = true
