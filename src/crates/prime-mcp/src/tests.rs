@@ -178,3 +178,45 @@ fn the_free_endpoint_names_a_session_and_no_key() {
     );
     assert!(endpoint.url.starts_with("https://opencode.ai/"), "{}", endpoint.url);
 }
+
+/// A stand-in for what the agent edits, so the loop can be driven without a
+/// network or a second project file.
+struct Recording {
+    /// Every call the loop made, in order.
+    calls: std::cell::RefCell<Vec<Vec<Command>>>,
+    /// What `read` answers with.
+    document: Value,
+}
+
+impl project::Timeline for Recording {
+    fn read(&self) -> Value {
+        self.document.clone()
+    }
+
+    fn edit(&mut self, commands: &[Command]) -> Result<Value, String> {
+        if commands.is_empty() {
+            // What the session does: an empty edit is refused, not recorded.
+            return Err("no commands to apply".to_owned());
+        }
+        self.calls.borrow_mut().push(commands.to_vec());
+        Ok(serde_json::json!({ "applied": commands.len(), "timeline": self.document }))
+    }
+}
+
+/// An empty `edit_timeline` never becomes an undo step. The app shows undo by
+/// a name, and a step that changed nothing is a name a person cannot use.
+#[test]
+fn an_empty_edit_call_changes_nothing() {
+    let mut recording = Recording {
+        calls: std::cell::RefCell::new(Vec::new()),
+        document: serde_json::json!({ "timelines": [] }),
+    };
+    // The refusal travels back to the model as the tool's result, and nothing
+    // is recorded: the loop must not turn it into an applied change.
+    let refused = crate::agent::edit_for_test(&mut recording, "{\"commands\": []}");
+    assert!(refused.is_err(), "an empty list is refused");
+    assert!(
+        recording.calls.borrow().is_empty(),
+        "the empty edit never reached the timeline"
+    );
+}

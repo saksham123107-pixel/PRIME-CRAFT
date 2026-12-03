@@ -19,7 +19,7 @@ use std::time::Duration;
 use concat_project::Command;
 use serde_json::{json, Value};
 
-use crate::project::Project;
+use crate::project::Timeline;
 use crate::tools;
 
 /// How many rounds of "call a tool, read the answer" one prompt may take
@@ -80,7 +80,11 @@ pub struct Outcome {
 ///
 /// The loop is the whole product: read the timeline, let the model choose
 /// commands, apply them, hand the new state back, repeat. `rounds` bounds it.
-pub fn run(project: &mut Project, endpoint: &Endpoint, prompt: &str) -> Result<Outcome, String> {
+pub fn run(
+    project: &mut dyn Timeline,
+    endpoint: &Endpoint,
+    prompt: &str,
+) -> Result<Outcome, String> {
     let mut messages = vec![
         // The behaviour, the effect catalogue and the tool names, kept in one
         // place so the guide cannot describe tools that are not offered.
@@ -115,10 +119,12 @@ pub fn run(project: &mut Project, endpoint: &Endpoint, prompt: &str) -> Result<O
                 .unwrap_or_default()
                 .trim()
                 .to_owned();
-            let said = if said.is_empty() {
-                format!("Done - {applied} change(s) applied.")
-            } else {
+            let said = if !said.is_empty() {
                 said
+            } else if applied == 0 {
+                "The AI changed nothing.".to_owned()
+            } else {
+                format!("Done - {applied} change(s) applied.")
             };
             return Ok(Outcome { said, applied });
         }
@@ -150,7 +156,7 @@ pub fn run(project: &mut Project, endpoint: &Endpoint, prompt: &str) -> Result<O
                 // Reading is free and never fails the prompt: a model that
                 // cannot see the timeline would guess an id, which is worse
                 // than an empty answer it can retry from.
-                "read_timeline" => (project.read(), 0),
+                tools::READ_TOOL => (project.read(), 0),
                 other => (json!({ "error": format!("there is no tool {other}") }), 0),
             };
             applied += changed;
@@ -169,7 +175,7 @@ pub fn run(project: &mut Project, endpoint: &Endpoint, prompt: &str) -> Result<O
 /// What a model is told about reading the project.
 fn read_tool() -> Value {
     json!({
-        "name": "read_timeline",
+        "name": tools::READ_TOOL,
         "description": "The project as the app saves it: every clip, its id, its place, \
                         and the effects on it. Call this before editing.",
         "inputSchema": { "type": "object", "properties": {} },
@@ -177,7 +183,7 @@ fn read_tool() -> Value {
 }
 
 /// Applies one `edit_timeline` call and says how many commands it carried.
-fn edit(project: &mut Project, arguments: &str) -> Result<(Value, usize), String> {
+fn edit(project: &mut dyn Timeline, arguments: &str) -> Result<(Value, usize), String> {
     let parsed: Value = serde_json::from_str(arguments)
         .map_err(|error| format!("the commands were not JSON: {error}"))?;
     let commands: Vec<Command> = serde_json::from_value(
@@ -224,4 +230,14 @@ fn send(endpoint: &Endpoint, messages: &[Value], tools: &Value) -> Result<Value,
         .map_err(|error| format!("the model's answer stopped partway: {error}"))?;
     serde_json::from_str(&body)
         .map_err(|error| format!("the model's answer was not JSON: {error}"))
+}
+
+/// [`edit`], for the tests only: what one tool call does to a timeline, with
+/// no model and no network in the way.
+#[cfg(test)]
+pub(crate) fn edit_for_test(
+    project: &mut dyn Timeline,
+    arguments: &str,
+) -> Result<(Value, usize), String> {
+    edit(project, arguments)
 }

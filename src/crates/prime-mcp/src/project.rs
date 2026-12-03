@@ -20,12 +20,36 @@ use serde_json::{json, Value};
 const MANIFEST: &str = "concat.json";
 const LEGACY_MANIFESTS: &[&str] = &["wolfcut.json"];
 
+/// What the agent edits: a project, read and changed.
+///
+/// An interface rather than a concrete `Project` so the app can hand in its
+/// own open session: a command then travels the path every other edit takes -
+/// the same undo, the same revision, the same save - instead of a second
+/// writer racing the first over one file.
+pub trait Timeline {
+    /// The project as it stands, whole.
+    fn read(&self) -> Value;
+
+    /// Applies `commands` as one undo step, and says what happened.
+    fn edit(&mut self, commands: &[Command]) -> Result<Value, String>;
+}
+
 /// An open project.
 pub struct Project {
     root: PathBuf,
     manifest: PathBuf,
     settings: DocumentSettings,
     editor: Editor,
+}
+
+impl Timeline for Project {
+    fn read(&self) -> Value {
+        Project::read(self)
+    }
+
+    fn edit(&mut self, commands: &[Command]) -> Result<Value, String> {
+        Project::edit(self, commands)
+    }
 }
 
 impl Project {

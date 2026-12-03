@@ -1,0 +1,189 @@
+package io.github.artcraftandroid.capcraft.ui.editor.panels
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.artcraftandroid.capcraft.ui.Glyph
+import io.github.artcraftandroid.capcraft.ui.LucideIcons
+import io.github.artcraftandroid.capcraft.ui.Palette
+import io.github.artcraftandroid.capcraft.ui.Type
+import io.github.artcraftandroid.capcraft.ui.editor.EditorViewModel
+
+/**
+ * The AI editor: one sentence about the video, and the engine makes the edits.
+ *
+ * What it is told - the behaviour, the editing guide and every command the app
+ * accepts - is the `prime-mcp` crate's, built from the engine's own command
+ * list. So this sheet is only the prompt box: the AI's vocabulary grows when
+ * the engine's does, without a second list here to fall behind.
+ *
+ * An answer arrives as one undo step, so a prompt that spoils the edit is
+ * taken back with a single Undo, exactly like a drag.
+ */
+@Composable
+fun AiPanel(vm: EditorViewModel) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    var prompt by remember {
+        mutableStateOf(
+            "Trim the first clip to five seconds, " +
+                "add the Teal and Orange look, and fade the last clip out over the last second",
+        )
+    }
+    var configuring by remember { mutableStateOf(false) }
+    // The model's settings, typed here and remembered when the sheet closes:
+    // one settings write for the sitting, not one per letter.
+    var url by remember(vm.aiUrl) { mutableStateOf(vm.aiUrl) }
+    var model by remember(vm.aiModel) { mutableStateOf(vm.aiModel) }
+    var key by remember(vm.aiKey) { mutableStateOf(vm.aiKey) }
+
+    PanelFrame(
+        title = "AI Editor",
+        vm = vm,
+        height = 300.dp,
+        titleOnTop = true,
+        onDone = {
+            // Settings are kept as the sheet closes, so the next prompt is a
+            // prompt and not a setup.
+            vm.aiConfigure(url, model, key)
+            vm.panel = null
+        },
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            // What to ask for. The hint stays until the person types over it.
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF2E2E2E))
+                    .padding(10.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                BasicTextField(
+                    value = prompt,
+                    onValueChange = { prompt = it },
+                    textStyle = Type.Body.copy(color = Palette.Text, fontSize = 14.sp),
+                    cursorBrush = SolidColor(Palette.Accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
+                    modifier = Modifier.weight(1f).heightIn(min = 54.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                // One prompt at a time: a second tap while the first is out
+                // would edit the project twice from the same text.
+                val ready = prompt.isNotBlank() && !vm.aiThinking
+                Box(
+                    Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (ready) Palette.Accent else Color(0xFF3A3A3A))
+                        .clickable(enabled = ready) {
+                            keyboard?.hide()
+                            vm.aiEdit(prompt)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Glyph(LucideIcons.WandSparkles, if (ready) Color.Black else Palette.TextSecondary, size = 20.dp, description = "Edit with AI")
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // Where things stand: thinking, what the model said, or what it can do.
+            val said = vm.aiSaid
+            Text(
+                when {
+                    vm.aiThinking -> "Editing…"
+                    said != null -> said
+                    else -> "Say what to change: trims, looks, motion, captions, sound. Every tool the editor has is the AI's too."
+                },
+                style = Type.Small.copy(
+                    color = if (said != null && !vm.aiThinking) Palette.Text else Palette.TextSecondary,
+                    fontSize = 12.sp,
+                ),
+            )
+
+            Spacer(Modifier.height(4.dp))
+            Box(Modifier.clickable { configuring = !configuring }) {
+                Text(
+                    if (configuring) "Hide the model's settings" else "Change the model",
+                    style = Type.Small.copy(color = Palette.Accent, fontSize = 12.sp),
+                )
+            }
+
+            if (configuring) {
+                Spacer(Modifier.height(8.dp))
+                // Left empty, the free endpoint is used: no key, no account.
+                Field("Endpoint", "OpenCode free (default)", url) { url = it }
+                Field("Model", "deepseek-v4-flash-free", model) { model = it }
+                Field("Key", "none needed", key) { key = it }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "The free models are offered for a limited time and share a hidden rate limit. " +
+                        "Any OpenAI-compatible endpoint with a key of its own works in their place.",
+                    style = Type.Small.copy(color = Palette.TextSecondary, fontSize = 11.sp),
+                )
+            }
+        }
+    }
+}
+
+/** One line of the model's settings: its name, and the box to type it in. */
+@Composable
+private fun Field(label: String, hint: String, value: String, onChange: (String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(label, style = Type.Small.copy(color = Palette.TextSecondary, fontSize = 12.sp), modifier = Modifier.width(64.dp))
+        Box(
+            Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(Color(0xFF2E2E2E)).padding(horizontal = 10.dp, vertical = 8.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (value.isEmpty()) Text(hint, style = Type.Small.copy(color = Palette.TextSecondary, fontSize = 12.sp), maxLines = 1)
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                singleLine = true,
+                textStyle = Type.Small.copy(color = Palette.Text, fontSize = 12.sp),
+                cursorBrush = SolidColor(Palette.Accent),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
