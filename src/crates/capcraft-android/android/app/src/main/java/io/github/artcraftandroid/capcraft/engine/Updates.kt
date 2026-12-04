@@ -196,7 +196,9 @@ object Updates {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val size = if (release.size > 0) " · ${release.size / (1024 * 1024)} MB" else ""
+        // the binding is unsigned (Rust `u64`); megabytes in a sentence are not
+        val bytes = release.size.toLong()
+        val size = if (bytes > 0) " · ${bytes / (1024 * 1024)} MB" else ""
         runCatching {
             manager.notify(
                 1001,

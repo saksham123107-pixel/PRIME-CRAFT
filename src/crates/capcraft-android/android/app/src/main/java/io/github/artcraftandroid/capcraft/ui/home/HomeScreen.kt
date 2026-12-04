@@ -1398,7 +1398,9 @@ private fun UpdateOffer() {
             Column(Modifier.weight(1f)) {
                 Text("PRIME CRAFT ${r.name} is out", style = ink(14f, FontWeight.SemiBold, Color.White))
                 Spacer(Modifier.height(1.dp))
-                val size = if (r.size > 0) "${r.size / (1024 * 1024)} MB" else "the new version"
+                // the binding is unsigned (Rust `u64`)
+                val bytes = r.size.toLong()
+                val size = if (bytes > 0) "${bytes / (1024 * 1024)} MB" else "the new version"
                 Text(
                     when (phase) {
                         Phase.Idle -> "Tap to download $size"
