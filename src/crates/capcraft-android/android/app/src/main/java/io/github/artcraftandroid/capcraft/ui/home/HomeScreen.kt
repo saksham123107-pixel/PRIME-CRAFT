@@ -91,6 +91,7 @@ import io.github.artcraftandroid.capcraft.ui.common.Toast
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -562,6 +563,7 @@ private fun EditTab(
                         }
                     }
                 }
+                UpdateOffer()
                 Spacer(Modifier.height(16.dp))
                 Row(Modifier.fillMaxWidth().height(112.dp).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CreateCard("New video", Modifier.weight(1.7f), onNewVideo) {
@@ -1360,3 +1362,95 @@ private fun HomeConfirm(text: String, confirm: String, onDismiss: () -> Unit, on
         }
     }
 }
+
+/**
+ * A new version is out: says so, and gets it.
+ *
+ * The offer is a line over the home screen rather than a dialog, so opening
+ * the app to edit something is never blocked by the news. Downloading and
+ * installing are two taps, because they are two things: the download can fail
+ * and be retried, and Android's installer asks before anything changes.
+ */
+@Composable
+private fun UpdateOffer() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var release by remember { mutableStateOf(io.github.artcraftandroid.capcraft.engine.Updates.available) }
+    var phase by remember { mutableStateOf(Phase.Idle) }
+    var note by remember { mutableStateOf<String?>(null) }
+    // the file the download wrote, kept so the install step uses what arrived
+    var apk by remember { mutableStateOf<java.io.File?>(null) }
+    // the check runs after this is drawn, so the offer appears when the
+    // answer arrives rather than holding the screen back
+    LaunchedEffect(Unit) {
+        while (release == null) {
+            delay(500)
+            release = io.github.artcraftandroid.capcraft.engine.Updates.available
+        }
+    }
+    val r = release ?: return
+
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(10.dp)).background(Color(0x33FFFFFF)).padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("PRIME CRAFT ${r.name} is out", style = ink(14f, FontWeight.SemiBold, Color.White))
+                Spacer(Modifier.height(1.dp))
+                val size = if (r.size > 0) "${r.size / (1024 * 1024)} MB" else "the new version"
+                Text(
+                    when (phase) {
+                        Phase.Idle -> "Tap to download $size"
+                        Phase.Busy -> "Downloading…"
+                        Phase.Ready -> note ?: "Ready to install"
+                        Phase.Failed -> note ?: "The download failed"
+                    },
+                    style = ink(12f, color = Color.White.copy(alpha = 0.85f)),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Box(
+                Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White).padding(horizontal = 12.dp, vertical = 8.dp)
+                    .clickable(enabled = phase != Phase.Busy) {
+                        when (phase) {
+                            Phase.Ready -> {
+                                // the APK is on the phone: Android's installer takes it from here
+                                val file = apk
+                                if (file == null) {
+                                    phase = Phase.Failed
+                                    note = "The download is gone; get it again."
+                                } else {
+                                    runCatching {
+                                        io.github.artcraftandroid.capcraft.engine.Updates.install(context, file)
+                                    }.onFailure { phase = Phase.Failed; note = it.userMessage }
+                                }
+                            }
+                            else -> scope.launch {
+                                phase = Phase.Busy
+                                note = null
+                                runCatching { io.github.artcraftandroid.capcraft.engine.Updates.download(context, r) }
+                                    .onSuccess { apk = it; phase = Phase.Ready; note = "Ready to install" }
+                                    .onFailure { phase = Phase.Failed; note = it.userMessage }
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    when (phase) {
+                        Phase.Ready -> "Install"
+                        Phase.Busy -> "Wait"
+                        else -> "Get"
+                    },
+                    style = ink(13f, FontWeight.SemiBold, Home.Ink),
+                )
+            }
+        }
+    }
+}
+
+/** Where the offer stands: nothing yet, fetching, fetched, or failed. */
+private enum class Phase { Idle, Busy, Ready, Failed }

@@ -301,3 +301,23 @@ fn the_download_comes_from_the_release_itself() {
     // nothing newer means nothing to show
     assert!(update::read_reply(body, 8012, "arm64-v8a").is_none());
 }
+
+/// A download that cannot start leaves nothing behind, and says why: a
+/// half-written APK in the cache is worse than no APK.
+#[test]
+fn a_failed_download_leaves_no_file() {
+    let dir = std::env::temp_dir().join(format!("prime-mcp-dl-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a folder");
+    let path = dir.join("update.apk");
+    // A URL that cannot resolve: the call fails before anything is written.
+    let refused = update::download("https://127.0.0.1:1/none.apk", path.to_str().expect("a path"));
+    assert!(refused.is_err(), "a download that cannot start is an error");
+    assert!(!path.exists(), "no APK was left for an installer to find");
+    assert!(
+        !path.with_extension("apk.part").exists(),
+        "no partial file was left behind"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+

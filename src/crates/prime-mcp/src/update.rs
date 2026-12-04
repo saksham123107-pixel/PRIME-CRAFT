@@ -11,6 +11,16 @@
 //! Two things here are decided by the app rather than the update: the version
 //! code (the number Android compares, not the name) and which APK a phone can
 //! install. Both are computed here, where they can be tested without a phone.
+//!
+//! The desktop app has its own updater, `concat-host::updates`: it reads a
+//! per-release `manifest.json` with a SHA-256 per platform and puts the
+//! package in place with the platform's installer. Neither half fits a phone.
+//! The APK releases publish no manifest, and a phone installs by handing the
+//! file to Android's installer, which checks the signature - an APK not
+//! signed with the app's own key cannot replace it, so a tampered download is
+//! refused there rather than by a digest from the same source that served it.
+//! What this does check is that the file that arrived is the size the release
+//! announced, which is the failure that actually happens: a download cut off.
 
 use std::time::Duration;
 
@@ -169,4 +179,49 @@ pub fn check(current: u32, abi: &str) -> Option<Release> {
         .ok()?;
     let body = reply.into_string().ok()?;
     read_reply(&body, current, abi)
+}
+
+/// Downloads `url` to `path`, whole, and answers the path written.
+///
+/// Written to a `.part` file first and renamed into place, so a download that
+/// stops halfway never leaves a truncated APK where an installer could find
+/// it. Streamed rather than held in memory: the APK is 90 MB, and a phone
+/// taking that as one buffer is a phone taking it in the app's heap.
+pub fn download(url: &str, path: &str) -> Result<String, String> {
+    download_sized(url, path, 0)
+}
+
+/// [`download`], checking the result is `expected` bytes when the release said
+/// how big it is. A download cut off at 60 of 93 MB is a file Android refuses
+/// in a way that reads as a corrupt app rather than a failed download.
+pub fn download_sized(url: &str, path: &str, expected: u64) -> Result<String, String> {
+    let target = std::path::Path::new(path);
+    let staging = target.with_extension("apk.part");
+    let reply = ureq::get(url)
+        .timeout(Duration::from_secs(600))
+        .set("User-Agent", "PRIME-CRAFT")
+        // GitHub redirects an asset to blob storage; ureq follows that.
+        .call()
+        .map_err(|error| format!("the download could not start: {error}"))?;
+    let mut reader = reply.into_reader();
+    let mut file = std::fs::File::create(&staging)
+        .map_err(|error| format!("could not write {}: {error}", staging.display()))?;
+    let copied = std::io::copy(&mut reader, &mut file)
+        .map_err(|error| format!("the download stopped: {error}"))?;
+    // An empty file is a redirect or a proxy page, not an APK.
+    if copied < 1024 {
+        let _ = std::fs::remove_file(&staging);
+        return Err("the download was empty".to_owned());
+    }
+    if expected > 0 && copied != expected {
+        let _ = std::fs::remove_file(&staging);
+        return Err(format!(
+            "the download was {copied} bytes, not the {expected} the release announced - get it again"
+        ));
+    }
+    file.sync_all()
+        .map_err(|error| format!("could not finish writing the file: {error}"))?;
+    std::fs::rename(&staging, target)
+        .map_err(|error| format!("could not put the download in place: {error}"))?;
+    Ok(path.to_owned())
 }

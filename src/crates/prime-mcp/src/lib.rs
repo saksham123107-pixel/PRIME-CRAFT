@@ -24,4 +24,4 @@ mod tests;
 
 pub use agent::{Endpoint, Outcome, run};
 pub use project::{Project, Timeline};
-pub use update::Release;
+pub use update::{Release, download};
