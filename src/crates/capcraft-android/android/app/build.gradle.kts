@@ -276,7 +276,14 @@ android {
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
-        applicationId = "io.github.artcraftandroid.capcraft"
+        // A diagnostic copy installs beside the app (workflow_dispatch's
+        // side_by_side), so it has to be a different package: same id and a
+        // different signature is exactly the install Android refuses.
+        applicationId = if (providers.gradleProperty("capcraft.sidebyside").orNull == "true") {
+            "io.github.artcraftandroid.capcraft.sidebyside"
+        } else {
+            "io.github.artcraftandroid.capcraft"
+        }
         minSdk = minApi
         targetSdk = 36
         versionCode = appVersionCode
