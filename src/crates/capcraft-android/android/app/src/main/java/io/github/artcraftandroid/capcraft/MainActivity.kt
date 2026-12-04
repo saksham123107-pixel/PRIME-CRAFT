@@ -56,6 +56,9 @@ class MainActivity : ComponentActivity() {
                     // A new version is checked for once the app is usable, not
                     // before: this request is never on the way of the editor.
                     io.github.artcraftandroid.capcraft.engine.Updates.check(this@MainActivity)
+                    // Announced every open, not once a day: an announcement is
+                    // a few hundred bytes and a day-old one is no use.
+                    io.github.artcraftandroid.capcraft.engine.Updates.checkNotices(this@MainActivity)
                 }
                 when (val r = ready) {
                     null -> Loading()

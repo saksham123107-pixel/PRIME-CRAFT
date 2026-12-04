@@ -317,6 +317,27 @@ gh api repos/saksham123107-pixel/PRIME-CRAFT/check-runs/<job>/annotations \
   built and signed, so `ai.rs`, the two session methods and the Kotlin all compile. **Not verified on
   a device** — no prompt has been run against a real project on hardware yet.
 
+## 5c. Updates (v0.0.9-beta)
+
+- **How a phone learns of a new version:** on start, after the engine is up, one request to
+  `api.github.com/.../releases/latest`. At most once a day, remembered in `capcraft-settings`.
+  Nothing runs in front of the editor.
+- **The offer:** a line on the home screen (version, size, **Get**) and a notification, once per
+  version, only if Android 13+ granted notifications. `updatesSeenTag` remembers what was announced.
+- **The install:** Get downloads the APK for this phone's ABI into `cacheDir/updates`, checks the
+  size against the release, then hands it to **Android's installer**. Two taps by design; the app
+  never installs itself.
+- **Two rules live in `prime-mcp::update`, tested without a phone:** the version code matches the
+  build's arithmetic (`0.0.8-beta` = 801), and the ABI digit in that code picks the right APK
+  (arm64 = `…2`, armv7 = `…1`). Offering the wrong one fails after a 90 MB download.
+- **Verified against the live API:** `/releases/latest` on `v0.0.9-beta` returns `tag_name`,
+  `prerelease: false` (so betas are offered) and both assets with their real sizes - the shape the
+  parser reads.
+- **Not verified:** no device, and no notification has been tapped. Only the release-key-signed APK
+  can update itself; a debug-signed one cannot.
+- **"Push from me":** not possible without a server holding a key. This is pull-on-open. Real push
+  needs Firebase/FCM, which is a decision for the owner, not a dependency to add quietly.
+
 ## 6. Immediate next engineering tasks
 
 1. ~~Get the Gradle failure~~ — done; see §5. The workflow publishes it as annotations.
@@ -329,7 +350,10 @@ gh api repos/saksham123107-pixel/PRIME-CRAFT/check-runs/<job>/annotations \
    captions/speech work — the runtime-library fix in §5 is only provable on a device.
 6. **Run one AI prompt on a phone** (§5b): open the AI Editor, try a trim + a look, then Undo once
    and confirm the whole edit comes back. This is the first thing that proves the feature.
-7. Keep this file updated with each commit, workflow run, failure, fix, and verified artifact.
+7. **Prove the updater on a phone** (§5c): install v0.0.8-beta, then open it and confirm the offer
+   for v0.0.9-beta appears, Get downloads, and Android's installer takes it. This is the only way to
+   know the loop works.
+8. Keep this file updated with each commit, workflow run, failure, fix, and verified artifact.
 
 ## 7. Working rules
 

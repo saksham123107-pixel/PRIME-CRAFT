@@ -321,3 +321,47 @@ fn a_failed_download_leaves_no_file() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+
+/// A notice is shown once. The id is what makes that true, so a notice with no
+/// id is dropped rather than shown on every open forever.
+#[test]
+fn a_notice_is_shown_once_and_needs_an_id() {
+    let file = r#"{"notices": [
+        {"id": "n2", "title": "Second", "body": "newer"},
+        {"id": "n1", "title": "First", "body": "older"},
+        {"title": "No id", "body": "cannot be remembered"},
+        {"id": "n2", "title": "Second again", "body": "a duplicate id"},
+        {"id": "empty"}
+    ]}"#;
+    let notices = update::read_notices(file);
+    let ids: Vec<&str> = notices.iter().map(|n| n.id.as_str()).collect();
+    assert_eq!(ids, vec!["n2", "n1"], "order kept, no-id and duplicate dropped, empty body dropped");
+
+    // nothing seen yet: the newest
+    assert_eq!(update::next_notice(&notices, &[]).map(|n| n.id), Some("n2".to_owned()));
+    // the newest has been seen: the next one, not the newest again
+    assert_eq!(
+        update::next_notice(&notices, &["n2".to_owned()]).map(|n| n.id),
+        Some("n1".to_owned())
+    );
+    // everything seen: nothing to show
+    assert!(update::next_notice(&notices, &["n2".to_owned(), "n1".to_owned()]).is_none());
+}
+
+/// The file is edited by hand, so a mistake in it must mean "no notices" and
+/// not a crash - and a pasted essay must not become an undismissable screen.
+#[test]
+fn a_broken_or_endless_notice_file_is_harmless() {
+    assert!(update::read_notices("{ not json").is_empty());
+    assert!(update::read_notices(r#"{"wrong": []}"#).is_empty());
+    assert!(update::read_notices(r#"{"notices": "not a list"}"#).is_empty());
+
+    let long = "word ".repeat(400);
+    let file = format!(r#"{{"notices": [{{"id": "long", "title": "T", "body": "{long}"}}]}}"#);
+    let notices = update::read_notices(&file);
+    assert_eq!(notices.len(), 1);
+    let body = &notices[0].body;
+    assert!(body.chars().count() <= 281, "cut to the limit, plus an ellipsis");
+    assert!(body.ends_with('…'), "the cut is shown, not hidden");
+    assert!(!body.starts_with(' ') && !body.ends_with(" …"), "cut on a word boundary");
+}
