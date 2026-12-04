@@ -17,9 +17,11 @@ pub mod agent;
 pub mod guide;
 pub mod project;
 pub mod tools;
+pub mod update;
 
 #[cfg(test)]
 mod tests;
 
 pub use agent::{Endpoint, Outcome, run};
 pub use project::{Project, Timeline};
+pub use update::Release;
