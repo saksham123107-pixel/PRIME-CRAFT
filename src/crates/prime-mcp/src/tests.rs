@@ -365,3 +365,35 @@ fn a_broken_or_endless_notice_file_is_harmless() {
     assert!(body.ends_with('…'), "the cut is shown, not hidden");
     assert!(!body.starts_with(' ') && !body.ends_with(" …"), "cut on a word boundary");
 }
+
+/// The file that is actually published is readable, and every entry in it can
+/// be sent.
+///
+/// It is edited by hand, by someone sending an announcement from a phone, so a
+/// stray comma would go unnoticed until nobody received anything. This reads
+/// the repository's own copy: a broken edit fails here instead.
+#[test]
+fn the_published_notices_file_is_readable() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../notices.json");
+    let text = std::fs::read_to_string(&path).expect("notices.json is in the repository");
+    assert!(!text.trim().is_empty(), "the file is not empty");
+
+    // Every entry has to parse, not just some: read_notices drops what it
+    // cannot read, so a dropped entry must not pass as fine.
+    let raw: serde_json::Value = serde_json::from_str(&text).expect("the file is JSON");
+    let listed = raw["notices"].as_array().expect("\"notices\" is a list");
+    let read = update::read_notices(&text);
+    assert_eq!(
+        listed.len(),
+        read.len(),
+        "every entry in notices.json can be sent - one with no id or no words is dropped, \
+         and a notice nobody receives is worse than none"
+    );
+    for notice in &read {
+        assert!(!notice.id.is_empty());
+        assert!(
+            !notice.title.is_empty() || !notice.body.is_empty(),
+            "a notice with no words is nothing to show"
+        );
+    }
+}
