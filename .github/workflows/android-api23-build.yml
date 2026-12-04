@@ -178,6 +178,11 @@ jobs:
 
       - name: Check the APK's signature
         if: github.event_name != 'pull_request'
+        env:
+          # Without it, `gh api` fails, the comparison below finds nothing and
+          # the check passes by accident - which is how a broken key reaches a
+          # phone looking exactly like a fine one.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         # Says in one line which key the APK was signed with, and fails a tag
         # build signed with the debug key: that APK installs, but it cannot be
         # updated by a later build signed with the release key.
@@ -201,8 +206,12 @@ jobs:
           # A skipped comparison (first ever release, or the API unreachable)
           # is a warning: it must not fail a build for being the first one.
           ours="$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)"
+          # An annotation, so the key can be read without the log - the log
+          # lives on storage that is not always reachable.
+          echo "::notice title=Signing key::$ours"
           previous="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" \
-                        --jq '[.[] | select(.assets | length > 0)][0].tag_name' 2>/dev/null || true)"
+                        --jq '[.[] | select((.prerelease|not) and (.draft|not) and (.assets | length > 0))][0].tag_name' \
+                        2>/dev/null || true)"
           if [ -z "$ours" ] || [ -z "$previous" ]; then
             echo "::warning title=Signing key not compared::no previous release to compare with, or the certificate could not be read"
           else
