@@ -32,6 +32,20 @@ pub const RELEASES: &str = "https://api.github.com/repos/saksham123107-pixel/PRI
 /// The repository's owner/name, for the download links.
 pub const REPOSITORY: &str = "saksham123107-pixel/PRIME-CRAFT";
 
+/// The announcements, in the repository itself: a file the maintainer edits to
+/// say something to everyone with the app.
+///
+/// A file rather than a server, because sending a notice then needs nothing but
+/// a text edit in GitHub's web UI - no account to create, no key to keep, no
+/// console to learn. The app reads it on opening, and a notice it has already
+/// shown is not shown again.
+pub const NOTICES: &str =
+    "https://raw.githubusercontent.com/saksham123107-pixel/PRIME-CRAFT/main/notices.json";
+
+/// The longest notice the app will show. A file is not a screen: without a
+/// limit, one careless paste makes a notification nobody can dismiss.
+const NOTICE_LIMIT: usize = 280;
+
 /// The version code Android compares, from a version name.
 ///
 /// This is `app/build.gradle.kts`'s own arithmetic, restated because the check
@@ -224,4 +238,101 @@ pub fn download_sized(url: &str, path: &str, expected: u64) -> Result<String, St
     std::fs::rename(&staging, target)
         .map_err(|error| format!("could not put the download in place: {error}"))?;
     Ok(path.to_owned())
+}
+
+/// One announcement, as the app shows it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Notice {
+    /// What makes this notice this notice: shown once per id, never twice.
+    pub id: String,
+    pub title: String,
+    pub body: String,
+    /// Where a tap goes; empty for a notice that is only words.
+    pub url: String,
+}
+
+/// The notices in `text`, newest first, ready to show.
+///
+/// Anything malformed is dropped rather than guessed at: a notice is not worth
+/// showing half-read, and the file is edited by hand, so a stray comma is a
+/// mistake to skip, not to crash on. An id is required - a notice with no id
+/// can never be marked as seen and would appear on every open.
+pub fn read_notices(text: &str) -> Vec<Notice> {
+    let value: serde_json::Value = match serde_json::from_str(text) {
+        Ok(value) => value,
+        Err(_) => return Vec::new(),
+    };
+    let Some(list) = value.get("notices").and_then(serde_json::Value::as_array) else {
+        return Vec::new();
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut notices = Vec::new();
+    for entry in list {
+        let text_of = |key: &str| {
+            entry
+                .get(key)
+                .and_then(serde_json::Value::as_str)
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_default()
+        };
+        let (id, title, body) = (text_of("id"), text_of("title"), text_of("body"));
+        if id.is_empty() || seen.contains(&id) {
+            continue;
+        }
+        // A title with no words and a body with no words is nothing to show.
+        if title.is_empty() && body.is_empty() {
+            continue;
+        }
+        seen.insert(id.clone());
+        notices.push(Notice {
+            id,
+            title: shorten(&title, 80),
+            body: shorten(&body, NOTICE_LIMIT),
+            url: text_of("url"),
+        });
+    }
+    // The file is written newest first; that is the order to show them in.
+    notices
+}
+
+/// `text` cut to `limit` characters on a word boundary, with an ellipsis when
+/// anything was dropped.
+fn shorten(text: &str, limit: usize) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= limit {
+        return text.to_owned();
+    }
+    let head: String = chars[..limit].iter().collect();
+    let cut = match head.rfind(' ') {
+        Some(at) if at > limit / 2 => &head[..at],
+        _ => head.as_str(),
+    };
+    format!("{}…", cut.trim_end())
+}
+
+/// The notice to show, if any: the newest one this app has not shown yet.
+///
+/// `seen` is what the app has already shown, kept on the phone. Newest first
+/// means the list's first unseen entry, so publishing several at once shows
+/// the latest and leaves the rest for their own turn.
+pub fn next_notice(notices: &[Notice], seen: &[String]) -> Option<Notice> {
+    notices
+        .iter()
+        .find(|notice| !seen.iter().any(|id| id == &notice.id))
+        .cloned()
+}
+
+/// Reads the notices file, or nothing when it cannot be read.
+///
+/// Same rule as the update check: no network, a missing file and a bad edit
+/// are all "nothing to say", and the app opens as usual.
+pub fn notices() -> Vec<Notice> {
+    let body = ureq::get(NOTICES)
+        .timeout(Duration::from_secs(15))
+        .set("User-Agent", "PRIME-CRAFT")
+        .call()
+        .and_then(|reply| reply.into_string().map_err(Into::into))
+        .ok();
+    body.map(|text| read_notices(&text)).unwrap_or_default()
 }

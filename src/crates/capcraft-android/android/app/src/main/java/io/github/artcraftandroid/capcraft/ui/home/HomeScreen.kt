@@ -563,6 +563,7 @@ private fun EditTab(
                         }
                     }
                 }
+                NoticeLine()
                 UpdateOffer()
                 Spacer(Modifier.height(16.dp))
                 Row(Modifier.fillMaxWidth().height(112.dp).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1456,3 +1457,63 @@ private fun UpdateOffer() {
 
 /** Where the offer stands: nothing yet, fetching, fetched, or failed. */
 private enum class Phase { Idle, Busy, Ready, Failed }
+
+/**
+ * An announcement from the maintainer: the newest one this phone has not seen.
+ *
+ * On the home screen rather than a dialog, for the same reason as the update
+ * offer: opening the app to edit something is never blocked by news. It can be
+ * put away with the X, and it does not come back - the id was recorded when it
+ * was fetched, not when it was dismissed.
+ */
+@Composable
+private fun NoticeLine() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var notice by remember { mutableStateOf(io.github.artcraftandroid.capcraft.engine.Updates.notice) }
+    var hidden by remember { mutableStateOf(false) }
+    // the fetch finishes after this draws, so the line appears when the answer
+    // arrives rather than holding the screen back
+    LaunchedEffect(Unit) {
+        while (notice == null) {
+            delay(500)
+            notice = io.github.artcraftandroid.capcraft.engine.Updates.notice
+        }
+    }
+    val n = notice ?: return
+    if (hidden) return
+
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(10.dp)).background(Color(0x33FFFFFF)).padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f).clickable {
+                // a notice with a link opens it; one without is only words
+                if (n.url.isNotBlank()) {
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(n.url)),
+                        )
+                    }
+                }
+            }) {
+                if (n.title.isNotBlank()) {
+                    Text(n.title, style = ink(14f, FontWeight.SemiBold, Color.White))
+                    Spacer(Modifier.height(2.dp))
+                }
+                Text(
+                    n.body,
+                    style = ink(12f, color = Color.White.copy(alpha = 0.9f)),
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Box(
+                Modifier.size(30.dp).clickable { hidden = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Glyph(LucideIcons.X, Color.White.copy(alpha = 0.8f), size = 16.dp, description = "Dismiss")
+            }
+        }
+    }
+}

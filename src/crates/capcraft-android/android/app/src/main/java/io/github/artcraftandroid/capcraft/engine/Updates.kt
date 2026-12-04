@@ -7,10 +7,12 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import io.github.artcraftandroid.capcraft.core.Notice
 import io.github.artcraftandroid.capcraft.core.Release
 import io.github.artcraftandroid.capcraft.core.abiOfVersionCode
 import io.github.artcraftandroid.capcraft.core.checkUpdate
 import io.github.artcraftandroid.capcraft.core.downloadUpdate
+import io.github.artcraftandroid.capcraft.core.readNotices
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,12 +39,21 @@ object Updates {
     private const val SEEN_TAG = "updateSeenTag"
     private const val LAST_CHECK = "updateLastCheckMs"
     private const val CHANNEL = "updates"
+    /** A second channel, so someone can silence announcements without losing update news. */
+    private const val NOTICE_CHANNEL = "notices"
+    /** The notice ids this phone has already shown, newest last. */
+    private const val SEEN_NOTICES = "noticeSeenIds"
 
     /** How long a check is trusted: a new release is not worth a request a minute. */
     private const val EVERY_MS = 24 * 60 * 60 * 1000L
 
     /** Where checks run: off the main thread, and not tied to a screen. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** The newest notice this phone has not shown yet, for the home screen. */
+    @Volatile
+    var notice: Notice? = null
+        private set
 
     /** The release worth offering, or null. Kept so a screen can read it without a request. */
     @Volatile
@@ -149,6 +160,68 @@ object Updates {
             if (prefs.getString(SEEN_TAG, null) == release.tag) return@launch
             prefs.edit().putString(SEEN_TAG, release.tag).apply()
             notify(app, release)
+        }
+    }
+
+    /**
+     * Reads the announcements file, and shows the newest one this phone has not
+     * seen.
+     *
+     * Every open, because it is a few hundred bytes of static text from
+     * GitHub's CDN - the cost of asking is nothing next to a day-old
+     * announcement. One notice per open, so several published at once are read
+     * one at a time instead of as a wall.
+     */
+    fun checkNotices(context: Context) {
+        val app = context.applicationContext
+        scope.launch {
+            val all = withContext(Dispatchers.IO) { runCatching { readNotices() }.getOrNull() }.orEmpty()
+            if (all.isEmpty()) return@launch
+            val prefs = app.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE)
+            val seen = prefs.getStringSet(SEEN_NOTICES, emptySet()).orEmpty()
+            val next = all.firstOrNull { it.id !in seen } ?: return@launch
+            notice = next
+            // Kept before it is shown: a notice shown twice is worse than one
+            // missed, and the id is what makes that true.
+            prefs.edit().putStringSet(SEEN_NOTICES, seen + next.id).apply()
+            notifyNotice(app, next)
+        }
+    }
+
+    /** Says a notice exists; tapping opens the app, where it is on the home screen. */
+    private fun notifyNotice(context: Context, notice: Notice) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.getNotificationChannel(NOTICE_CHANNEL) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(NOTICE_CHANNEL, "Announcements", NotificationManager.IMPORTANCE_DEFAULT),
+            )
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            // the home screen still shows it; nothing is lost by being silent
+            return
+        }
+        val tap = PendingIntent.getActivity(
+            context,
+            2,
+            Intent(context, Class.forName("io.github.artcraftandroid.capcraft.MainActivity"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        runCatching {
+            manager.notify(
+                1003,
+                NotificationCompat.Builder(context, NOTICE_CHANNEL)
+                    .setSmallIcon(android.R.drawable.stat_notify_chat)
+                    .setContentTitle(notice.title.ifEmpty { "PRIME CRAFT" })
+                    .setContentText(notice.body)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(notice.body))
+                    .setAutoCancel(true)
+                    .setContentIntent(tap)
+                    .build(),
+            )
         }
     }
 

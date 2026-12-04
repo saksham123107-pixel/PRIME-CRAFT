@@ -84,3 +84,38 @@ pub fn download_update(url: String, path: String, expected: u64) -> Result<Strin
     }
     prime_mcp::update::download_sized(url.trim(), &path, expected).map_err(MobileError::Failed)
 }
+
+/// Something the maintainer wants everyone with the app to read.
+#[derive(uniffi::Record, Clone, Debug)]
+pub struct Notice {
+    /// What makes this notice this notice: shown once per id.
+    pub id: String,
+    pub title: String,
+    pub body: String,
+    /// Where a tap goes; empty for a notice that is only words.
+    pub url: String,
+}
+
+impl From<prime_mcp::Notice> for Notice {
+    fn from(notice: prime_mcp::Notice) -> Self {
+        Self {
+            id: notice.id,
+            title: notice.title,
+            body: notice.body,
+            url: notice.url,
+        }
+    }
+}
+
+/// The announcements in the repository, newest first.
+///
+/// Empty when the file cannot be read: an app that cannot reach a notice has
+/// nothing to say, not something to report. Called off the main thread; the
+/// reply is a few hundred bytes.
+#[uniffi::export]
+pub fn read_notices() -> Vec<Notice> {
+    prime_mcp::update::notices()
+        .into_iter()
+        .map(Notice::from)
+        .collect()
+}
