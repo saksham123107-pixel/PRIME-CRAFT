@@ -46,11 +46,17 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         shared.value = sharedUris(intent)
+        handleUpdate(intent)
         val app = application as CapCraftApplication
         setContent {
             CapCraftTheme {
                 var ready by remember { mutableStateOf<Result<Unit>?>(null) }
-                LaunchedEffect(Unit) { ready = app.engine.await() }
+                LaunchedEffect(Unit) {
+                    ready = app.engine.await()
+                    // A new version is checked for once the app is usable, not
+                    // before: this request is never on the way of the editor.
+                    io.github.artcraftandroid.capcraft.engine.Updates.check(this@MainActivity)
+                }
                 when (val r = ready) {
                     null -> Loading()
                     else -> r.fold(
@@ -65,6 +71,23 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         shared.value = sharedUris(intent)
+        handleUpdate(intent)
+    }
+
+    /**
+     * A tap on an update notification, handled once.
+     *
+     * "A new version is out" opens the app, where the offer is on the home
+     * screen with its size and a Get button. "Ready to install" carries the
+     * APK's path and goes straight to Android's installer, which asks the
+     * person itself.
+     */
+    private fun handleUpdate(intent: Intent?) {
+        if (intent?.action != io.github.artcraftandroid.capcraft.engine.Updates.ACTION_GET_UPDATE) return
+        // Cleared so a rotation does not install the same APK again.
+        intent.action = null
+        val path = intent.getStringExtra("apk") ?: return
+        runCatching { io.github.artcraftandroid.capcraft.engine.Updates.install(this, java.io.File(path)) }
     }
 
     private fun sharedUris(intent: Intent?): List<Uri> {

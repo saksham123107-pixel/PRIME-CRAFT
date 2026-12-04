@@ -220,3 +220,104 @@ fn an_empty_edit_call_changes_nothing() {
         "the empty edit never reached the timeline"
     );
 }
+
+/// The version code is what Android compares, so it must be the build's own
+/// arithmetic: `gradle.properties` says `0.0.8-beta` is `801`, and an update
+/// check that disagreed would offer 0.0.8 to a phone already running it.
+#[test]
+fn the_version_code_is_the_builds_own() {
+    assert_eq!(update::version_code("0.0.8-beta"), Some(801));
+    assert_eq!(update::version_code("v0.0.8-beta"), Some(801));
+    assert_eq!(update::version_code("0.0.7-beta"), Some(701));
+    // a plain release sorts above every pre-release of the same version
+    assert_eq!(update::version_code("0.0.8"), Some(899));
+    assert_eq!(update::version_code("0.1.0-beta"), Some(10001));
+    assert_eq!(update::version_code("1.0.0"), Some(1000099));
+    // the second pre-release is newer than the first
+    assert!(update::version_code("0.0.8-beta.2") > update::version_code("0.0.8-beta"));
+    // anything that is not a version is not an update
+    assert_eq!(update::version_code("latest"), None);
+    assert_eq!(update::version_code("0.0"), None);
+    assert_eq!(update::version_code("0.0.100"), None);
+}
+
+/// A phone must be offered the APK it can actually install: the build stamps
+/// the ABI into the version code's last digit, and installing the other
+/// architecture fails at the package manager, after a 90 MB download.
+#[test]
+fn the_apk_offered_is_the_one_the_phone_can_install() {
+    // what a 0.0.8-beta arm64 build reports
+    assert_eq!(update::abi_of(8012), Some("arm64-v8a"));
+    assert_eq!(update::abi_of(8011), Some("armeabi-v7a"));
+    // a multi-ABI build says nothing, and the caller must choose instead
+    assert_eq!(update::abi_of(8010), None);
+    assert_eq!(
+        update::apk_name("v0.0.8-beta", "arm64-v8a"),
+        "prime-craft-v0.0.8-beta-arm64-v8a.apk"
+    );
+}
+
+/// The one thing an update check must never do: offer a version the phone
+/// already has, or one older than it.
+#[test]
+fn only_a_newer_version_is_offered() {
+    // running 0.0.7-beta arm64 (7012), 0.0.8-beta is newer
+    let offer = update::newer("v0.0.8-beta", 7012, "arm64-v8a").expect("a newer version");
+    assert_eq!(offer.name, "0.0.8-beta");
+    assert_eq!(offer.code, 8012);
+    assert!(offer.apk.ends_with("/v0.0.8-beta/prime-craft-v0.0.8-beta-arm64-v8a.apk"));
+    assert!(offer.apk.starts_with("https://github.com/saksham123107-pixel/PRIME-CRAFT/"));
+
+    // the same version, and an older one, are not updates
+    assert!(update::newer("v0.0.8-beta", 8012, "arm64-v8a").is_none());
+    assert!(update::newer("v0.0.7-beta", 8012, "arm64-v8a").is_none());
+    // a release whose name is not a version is ignored rather than shown
+    assert!(update::newer("nightly", 8012, "arm64-v8a").is_none());
+}
+
+/// The asset list decides the link and the size: a release whose assets are
+/// named differently from the tag must not produce a dead download.
+#[test]
+fn the_download_comes_from_the_release_itself() {
+    let body = r#"{
+        "tag_name": "v0.0.8-beta",
+        "body": "The AI editor.",
+        "assets": [
+            {"name": "prime-craft-v0.0.8-beta-arm64-v8a.apk",
+             "browser_download_url": "https://example.test/arm64.apk", "size": 97623040},
+            {"name": "prime-craft-v0.0.8-beta-armeabi-v7a.apk",
+             "browser_download_url": "https://example.test/arm32.apk", "size": 82411520}
+        ]
+    }"#;
+    let arm64 = update::read_reply(body, 7012, "arm64-v8a").expect("an update");
+    assert_eq!(arm64.apk, "https://example.test/arm64.apk");
+    assert_eq!(arm64.size, 97_623_040);
+    assert_eq!(arm64.notes, "The AI editor.");
+
+    let arm32 = update::read_reply(body, 7011, "armeabi-v7a").expect("an update");
+    assert_eq!(arm32.apk, "https://example.test/arm32.apk");
+    assert_eq!(arm32.code, 8011);
+
+    // nothing newer means nothing to show
+    assert!(update::read_reply(body, 8012, "arm64-v8a").is_none());
+}
+
+/// A download that cannot start leaves nothing behind, and says why: a
+/// half-written APK in the cache is worse than no APK.
+#[test]
+fn a_failed_download_leaves_no_file() {
+    let dir = std::env::temp_dir().join(format!("prime-mcp-dl-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a folder");
+    let path = dir.join("update.apk");
+    // A URL that cannot resolve: the call fails before anything is written.
+    let refused = update::download("https://127.0.0.1:1/none.apk", path.to_str().expect("a path"));
+    assert!(refused.is_err(), "a download that cannot start is an error");
+    assert!(!path.exists(), "no APK was left for an installer to find");
+    assert!(
+        !path.with_extension("apk.part").exists(),
+        "no partial file was left behind"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
