@@ -167,31 +167,28 @@ fn the_guide_carries_the_catalogue() {
 /// OpenCode's free tier answers only requests that name a session. The
 /// endpoint carries that header and no bearer token - an empty one is a
 /// malformed request rather than an anonymous one.
+/// A key is required, and the endpoint is built from what was given.
+///
+/// The keyless default this crate shipped is gone: that service now refuses
+/// outside clients. What is tested here is that a described endpoint carries
+/// exactly what a provider needs, and nothing that pretends otherwise.
 #[test]
-fn the_free_endpoint_names_a_session_and_no_key() {
-    let endpoint = agent::Endpoint::opencode_free("deepseek-v4-flash-free", "prime-craft-1");
-    assert_eq!(endpoint.model, "deepseek-v4-flash-free");
-    assert!(endpoint.key.is_empty(), "no key is sent");
-    // The session header names the session; the User-Agent names the client,
-    // which is what the free tier's gate reads. Both are the point of this
-    // endpoint, so both are asserted - the list itself is free to grow.
-    let header = |name: &str| {
-        endpoint
-            .headers
-            .iter()
-            .find(|(key, _)| key.eq_ignore_ascii_case(name))
-            .map(|(_, value)| value.as_str())
-    };
-    assert_eq!(header("x-opencode-session"), Some("prime-craft-1"));
-    assert!(
-        header("User-Agent").unwrap_or_default().contains("opencode/latest/1.18.0"),
-        "the client identifies itself as the version the free tier requires"
+fn an_endpoint_is_what_a_provider_needs() {
+    let endpoint = agent::Endpoint::new(
+        "https://api.groq.com/openai/v1/chat/completions",
+        "llama-3.3-70b-versatile",
+        "gsk_test",
     );
-    assert!(
-        header("User-Agent").unwrap_or_default().contains("prime-craft"),
-        "and says whose client it is, rather than pretending to be theirs"
+    assert_eq!(endpoint.model, "llama-3.3-70b-versatile");
+    assert_eq!(endpoint.key, "gsk_test");
+    assert!(endpoint.url.starts_with("https://api.groq.com/"), "{}", endpoint.url);
+    assert!(endpoint.headers.is_empty(), "an ordinary provider needs no extra header");
+
+    // The model list comes from the same base, so one URL configures both.
+    assert_eq!(
+        agent::models_url_for_test(&endpoint.url),
+        "https://api.groq.com/openai/v1/models"
     );
-    assert!(endpoint.url.starts_with("https://opencode.ai/"), "{}", endpoint.url);
 }
 
 /// A stand-in for what the agent edits, so the loop can be driven without a

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -37,6 +38,7 @@ import io.github.artcraftandroid.capcraft.ui.Glyph
 import io.github.artcraftandroid.capcraft.ui.LucideIcons
 import io.github.artcraftandroid.capcraft.ui.Palette
 import io.github.artcraftandroid.capcraft.ui.Type
+import io.github.artcraftandroid.capcraft.core.providers
 import io.github.artcraftandroid.capcraft.ui.editor.EditorViewModel
 
 /**
@@ -62,6 +64,9 @@ fun AiPanel(vm: EditorViewModel) {
     var configuring by remember { mutableStateOf(false) }
     // The model's settings, typed here and remembered when the sheet closes:
     // one settings write for the sitting, not one per letter.
+    // The providers the app knows by name, from the core, so the list cannot
+    // drift from the endpoints the code can actually reach.
+    val providerList = remember { runCatching { providers() }.getOrDefault(emptyList()) }
     var url by remember(vm.aiUrl) { mutableStateOf(vm.aiUrl) }
     var model by remember(vm.aiModel) { mutableStateOf(vm.aiModel) }
     var key by remember(vm.aiKey) { mutableStateOf(vm.aiKey) }
@@ -161,24 +166,67 @@ fun AiPanel(vm: EditorViewModel) {
                 )
             }
 
-            Spacer(Modifier.height(4.dp))
+            // No key, no AI: said here, where it can be acted on, rather than
+            // as a provider's refusal a minute after tapping the wand.
+            val needsKey = vm.aiKey.isBlank()
+            Spacer(Modifier.height(6.dp))
             Box(Modifier.clickable { configuring = !configuring }) {
                 Text(
-                    if (configuring) "Hide the model's settings" else "Change the model",
-                    style = Type.Small.copy(color = Palette.Accent, fontSize = 12.sp),
+                    when {
+                        needsKey -> "Set up the AI (needs a key)"
+                        configuring -> "Hide the model's settings"
+                        else -> "Change the model"
+                    },
+                    style = Type.Small.copy(
+                        color = if (needsKey) Palette.Accent else Palette.TextSecondary,
+                        fontSize = 12.sp,
+                    ),
                 )
             }
 
             if (configuring) {
                 Spacer(Modifier.height(8.dp))
-                // Left empty, the free endpoint is used: no key, no account.
-                Field("Endpoint", "OpenCode free (default)", url) { url = it }
-                Field("Model", "deepseek-v4-flash-free", model) { model = it }
-                Field("Key", "none needed", key) { key = it }
+                Text(
+                    "Pick a provider, paste its key. Groq is free and answers fastest; " +
+                        "any OpenAI-compatible endpoint works too.",
+                    style = Type.Small.copy(color = Palette.TextSecondary, fontSize = 11.sp),
+                )
+                Spacer(Modifier.height(6.dp))
+                // Named providers first: a URL and a model id are the two
+                // things that make this feel like configuration work.
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    providerList.forEach { provider ->
+                        val chosen = vm.aiUrl.trim() == provider.url
+                        Box(
+                            Modifier.clip(RoundedCornerShape(8.dp))
+                                .background(if (chosen) Palette.Accent else Color(0xFF2E2E2E))
+                                .clickable {
+                                    url = provider.url
+                                    model = provider.model
+                                }
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                provider.name,
+                                style = Type.Small.copy(
+                                    color = if (chosen) Color.Black else Palette.Text,
+                                    fontSize = 12.sp,
+                                ),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Field("Key", "paste the provider's key", key) { key = it }
+                Field("Endpoint", "https://…/v1/chat/completions", url) { url = it }
+                Field("Model", "the provider's model id", model) { model = it }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "The free models are offered for a limited time and share a hidden rate limit. " +
-                        "Any OpenAI-compatible endpoint with a key of its own works in their place.",
+                    "Your key stays on this phone, in the app's own settings. It is sent only to " +
+                        "the endpoint above.",
                     style = Type.Small.copy(color = Palette.TextSecondary, fontSize = 11.sp),
                 )
             }
