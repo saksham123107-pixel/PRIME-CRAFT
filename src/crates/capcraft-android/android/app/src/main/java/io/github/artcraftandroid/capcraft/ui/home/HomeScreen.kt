@@ -1381,15 +1381,65 @@ private fun UpdateOffer() {
     var note by remember { mutableStateOf<String?>(null) }
     // the file the download wrote, kept so the install step uses what arrived
     var apk by remember { mutableStateOf<java.io.File?>(null) }
-    // the check runs after this is drawn, so the offer appears when the
-    // answer arrives rather than holding the screen back
+    // whether a check has finished: until then there is nothing to say, and
+    // after it "no new version" is worth one quiet line rather than silence
+    var checked by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        while (release == null) {
-            delay(500)
-            release = io.github.artcraftandroid.capcraft.engine.Updates.available
+        // The start-up check runs once the engine is up. Until it answers,
+        // there is nothing to say; after it, either the offer or the plain
+        // "check for updates" row.
+        while (!checked) {
+            delay(400)
+            val found = io.github.artcraftandroid.capcraft.engine.Updates.available
+            if (found != null) {
+                release = found
+                checked = true
+            } else if (io.github.artcraftandroid.capcraft.engine.Updates.hasChecked()) {
+                checked = true
+            }
         }
     }
-    val r = release ?: return
+    val r = release
+
+    // Nothing to install: a plain row, present so "check for updates" is
+    // always findable - including the first time, when there is nothing to
+    // offer yet.
+    if (r == null) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                .clip(RoundedCornerShape(10.dp)).background(Color(0x22FFFFFF))
+                .clickable(enabled = phase != Phase.Busy) {
+                    phase = Phase.Busy
+                    note = null
+                    // The answer is delivered, not polled for: the check runs
+                    // on its own thread and calls back when it has one.
+                    io.github.artcraftandroid.capcraft.engine.Updates.checkNow(context) { found ->
+                        scope.launch {
+                            if (found != null) {
+                                release = found
+                                phase = Phase.Idle
+                            } else {
+                                phase = Phase.Failed
+                                note = "You are on the newest version (${io.github.artcraftandroid.capcraft.engine.Updates.installedName(context)})"
+                            }
+                        }
+                    }
+                }.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Glyph(LucideIcons.Download, Color.White, size = 16.dp)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                when (phase) {
+                    Phase.Busy -> "Checking for updates…"
+                    Phase.Failed -> note ?: "You are on the newest version"
+                    else -> "Check for updates"
+                },
+                style = ink(12f, color = Color.White.copy(alpha = 0.9f)),
+            )
+        }
+        return
+    }
 
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)

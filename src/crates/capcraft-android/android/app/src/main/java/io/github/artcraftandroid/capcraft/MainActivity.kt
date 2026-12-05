@@ -39,6 +39,20 @@ class MainActivity : ComponentActivity() {
     /** Files shared to the app while it runs, for the home screen to turn into a project. */
     private val shared = mutableStateOf<List<Uri>>(emptyList())
 
+    /**
+     * Asks to post notifications, once, at start-up.
+     *
+     * Android 13 and later drop every notification an app posts until it is
+     * granted, so without this the update news and announcements were built,
+     * considered posted, and thrown away - which is exactly how an app ends up
+     * "not showing any notification". `rememberLauncherForActivityResult`
+     * is not available before the composition, and this must not wait for a
+     * screen, so the request goes through the activity's own API.
+     */
+    private val notificationRequest = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { /* either way the app works; the home screen carries the same news */ }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK),
@@ -47,6 +61,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         shared.value = sharedUris(intent)
         handleUpdate(intent)
+        askToNotify()
         val app = application as CapCraftApplication
         setContent {
             CapCraftTheme {
@@ -69,6 +84,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** Asks for the notification permission when it has never been granted. */
+    private fun askToNotify() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        if (io.github.artcraftandroid.capcraft.engine.Updates.canNotify(this)) return
+        runCatching { notificationRequest.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
     }
 
     override fun onNewIntent(intent: Intent) {
