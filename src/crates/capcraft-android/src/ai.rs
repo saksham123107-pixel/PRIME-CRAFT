@@ -200,6 +200,10 @@ pub struct AiReply {
     /// The model that answered, which can differ from the one named when a
     /// retired model was passed over for a live one.
     pub model: String,
+    /// How many rounds it took, for the line under the answer.
+    pub rounds: i32,
+    /// The largest request sent, in bytes: the size a refusal would be about.
+    pub largest_request: i32,
 }
 
 /// The open session, as the agent sees it.
@@ -251,6 +255,8 @@ pub fn ai_edit(
         applied: outcome.applied as i32,
         view: session.view(),
         model: outcome.model,
+        rounds: outcome.rounds as i32,
+        largest_request: outcome.largest_request as i32,
     })
 }
 

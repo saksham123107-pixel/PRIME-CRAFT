@@ -7,7 +7,7 @@
 use super::*;
 
 use concat_project::Command;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// The schema handed to a model is generated from `Command` itself. If a
 /// command were renamed or lost its doc comment, a model would be told
@@ -80,6 +80,28 @@ fn every_effect_the_app_can_draw_is_offered() {
             .all(|knob| knob.get("min").is_some() && knob.get("max").is_some()),
         "every knob says what it ranges over"
     );
+}
+
+/// The tool as it goes on the wire: `{"type":"function","function":{…}}`.
+///
+/// The function alone - name, description and schema at the top level - is what
+/// an earlier build sent, and a strict server answers
+/// "'tools.0.type': property 'type' is missing". So the wrapper is asserted
+/// here rather than left to the provider to complain about.
+#[test]
+fn a_tool_is_wrapped_the_way_the_wire_expects() {
+    let wire = agent::tools_for_test();
+    assert_eq!(wire[0]["type"], "function");
+    assert_eq!(wire[0]["function"]["name"], tools::EDIT_TOOL);
+    assert_eq!(wire[1]["function"]["name"], tools::READ_TOOL);
+    // The third one says what is already applied without re-sending it.
+    assert_eq!(wire[2]["function"]["name"], tools::APPLIED_TOOL);
+    // And the function keeps its own shape inside the wrapper.
+    assert_eq!(
+        wire[0]["function"]["inputSchema"]["properties"]["commands"]["type"],
+        "array"
+    );
+    assert!(wire[0].get("inputSchema").is_none(), "the schema is inside the function");
 }
 
 /// The editing tool is one call carrying a list, which is what makes a
@@ -524,6 +546,50 @@ fn the_fallback_does_not_repeat_the_model_inside_its_own_id() {
         agent::without_repeats_for_test(vec!["llama-3.3".to_owned(), "llama-3.3-70b".to_owned()]),
         vec!["llama-3.3".to_owned(), "llama-3.3-70b".to_owned()]
     );
+}
+
+/// A big project is what made a 308 KB request: the read comes back long and is
+/// re-sent every round behind it, so the read's own schema has to let a model
+/// ask for less - and asking must actually narrow the answer, not be ignored.
+#[test]
+fn a_read_can_be_narrowed_to_the_first_clips() {
+    let project = json!({
+        "name": "holiday",
+        "clips": [ { "id": "a" }, { "id": "b" }, { "id": "c" } ],
+        "audio": { "tracks": [] }
+    });
+    let narrowed = agent::only_first_for_test(project.clone(), 2);
+    assert_eq!(narrowed["clips"].as_array().map(Vec::len), Some(2));
+    // Everything that is not the clip list survives: the document's shape is
+    // not what was asked to be smaller.
+    assert_eq!(narrowed["name"], "holiday");
+    assert!(narrowed.get("audio").is_some());
+    // Zero means all of it.
+    assert_eq!(
+        agent::only_first_for_test(project, 0)["clips"]
+            .as_array()
+            .map(Vec::len),
+        Some(3)
+    );
+}
+
+/// Once commands have been applied the editor is not offered again: the next
+/// edit is a fresh list, and the one thing that must not happen is applying
+/// what is already on the timeline a second time.
+#[test]
+fn the_editing_tool_is_offered_once_per_prompt() {
+    let first = agent::next_tools_for_test(&[]);
+    assert_eq!(first.as_array().map(Vec::len), Some(3));
+    let after = agent::next_tools_for_test(&[json!({ "commands": [] })]);
+    let names: Vec<&str> = after
+        .as_array()
+        .expect("a list of tools")
+        .iter()
+        .filter_map(|tool| tool["function"]["name"].as_str())
+        .collect();
+    assert!(!names.contains(&tools::EDIT_TOOL), "the editor is offered again: {names:?}");
+    assert!(names.contains(&tools::READ_TOOL));
+    assert!(names.contains(&tools::APPLIED_TOOL));
 }
 
 /// A retired model is retried with the next one; a wrong key or a malformed
