@@ -289,8 +289,20 @@ jobs:
           | \`prime-craft-$tag-arm64-v8a.apk\` | 64-bit ARM — almost every phone since 2016 |
           | \`prime-craft-$tag-armeabi-v7a.apk\` | 32-bit ARM — older phones; no ONNX features |
 
-          Write what changed here. This text is what the app shows when it offers the update, so it is
-          the changelog the person actually reads.
+          **What changed: the AI Editor now works on the first prompt.**
+
+          OpenCode's free model stopped accepting this app - it now answers every outside app with
+          \"free models work in OpenCode; subscribe\", so there is nothing left to wait for. The editor
+          no longer pretends otherwise. Open a project, tap **AI Editor**, tap **Set up the AI**, tap
+          **Groq**, and paste a free key from \`console.groq.com\` (sign in, API Keys, Create). One
+          paste, once, kept on the phone.
+
+          **Groq, OpenRouter, OpenAI and Gemini** are one tap each, and any other OpenAI-compatible
+          endpoint still works under Endpoint. If the AI says it needs a key, that is this: it is
+          asking once instead of failing after a round trip.
+
+          This text is what the app shows when it offers the update, so it is the changelog the
+          person actually reads - write what changed here.
 
           Install the arm64-v8a APK unless the phone is 32-bit only. Enable \"install unknown apps\" for the browser or file manager you download with.
 
