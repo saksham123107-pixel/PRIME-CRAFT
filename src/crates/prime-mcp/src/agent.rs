@@ -394,17 +394,26 @@ fn catalog_is_free(endpoint: &Endpoint) -> bool {
     url.contains("/accounts/") && url.contains("/ai/v1/")
 }
 
-/// Drops a model whose own id already names the provider's fallback: a
-/// provider's id can contain the provider's prefix, and appending it again
-/// asks for "llama-3.3-70b-instruct-fp8-fast-fp8-fast".
+/// Drops a model whose name is another model's name with that same name
+/// appended to it: the fallback appends a provider to the last part of an id,
+/// and a provider's ids can already contain it, so
+/// "llama-3.3-70b-instruct-fp8-fast" can arrive as
+/// "llama-3.3-70b-instruct-fp8-fast-fp8-fast". Nothing is served at that
+/// address, and asking for it wastes the one retry that was left.
 fn without_repeats(models: Vec<String>) -> Vec<String> {
+    let lasts: Vec<String> = models
+        .iter()
+        .map(|model| model.rsplit('/').next().unwrap_or(model).to_lowercase())
+        .collect();
     models
         .into_iter()
-        .filter(|model| {
-            let last = model.rsplit('/').next().unwrap_or(model).to_lowercase();
-            let head = model.to_lowercase().replace(&last, "");
-            head.is_empty() || last.is_empty() || !head.contains(&last)
+        .zip(lasts.iter())
+        .filter(|(_, last)| {
+            !lasts
+                .iter()
+                .any(|other| other.len() < last.len() && last.ends_with(other.as_str()))
         })
+        .map(|(model, _)| model)
         .collect()
 }
 

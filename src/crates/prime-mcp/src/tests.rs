@@ -512,6 +512,12 @@ fn the_fallback_does_not_repeat_the_model_inside_its_own_id() {
         agent::without_repeats_for_test(vec!["llama-3.3-70b-versatile".to_owned()]),
         vec!["llama-3.3-70b-versatile".to_owned()]
     );
+    // The trap the first attempt fell into: comparing the whole id against
+    // itself drops everything, because every id contains its own tail.
+    assert_eq!(
+        agent::without_repeats_for_test(vec!["@cf/qwen/qwen3.8-27b".to_owned()]),
+        vec!["@cf/qwen/qwen3.8-27b".to_owned()]
+    );
 }
 
 /// A retired model is retried with the next one; a wrong key or a malformed
