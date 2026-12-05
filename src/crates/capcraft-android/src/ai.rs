@@ -70,6 +70,9 @@ pub struct AiReply {
     pub applied: i32,
     /// The timeline after the edit, for the app to draw.
     pub view: crate::session::TimelineView,
+    /// The model that answered, which can differ from the one named when a
+    /// retired model was passed over for a live one.
+    pub model: String,
 }
 
 /// The open session, as the agent sees it.
@@ -115,5 +118,6 @@ pub fn ai_edit(
         said: outcome.said,
         applied: outcome.applied as i32,
         view: session.view(),
+        model: outcome.model,
     })
 }

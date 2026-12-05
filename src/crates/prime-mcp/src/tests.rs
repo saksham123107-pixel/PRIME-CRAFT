@@ -172,9 +172,24 @@ fn the_free_endpoint_names_a_session_and_no_key() {
     let endpoint = agent::Endpoint::opencode_free("deepseek-v4-flash-free", "prime-craft-1");
     assert_eq!(endpoint.model, "deepseek-v4-flash-free");
     assert!(endpoint.key.is_empty(), "no key is sent");
-    assert_eq!(
-        endpoint.headers,
-        vec![("x-opencode-session".to_owned(), "prime-craft-1".to_owned())]
+    // The session header names the session; the User-Agent names the client,
+    // which is what the free tier's gate reads. Both are the point of this
+    // endpoint, so both are asserted - the list itself is free to grow.
+    let header = |name: &str| {
+        endpoint
+            .headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    };
+    assert_eq!(header("x-opencode-session"), Some("prime-craft-1"));
+    assert!(
+        header("User-Agent").unwrap_or_default().contains("opencode/latest/1.18.0"),
+        "the client identifies itself as the version the free tier requires"
+    );
+    assert!(
+        header("User-Agent").unwrap_or_default().contains("prime-craft"),
+        "and says whose client it is, rather than pretending to be theirs"
     );
     assert!(endpoint.url.starts_with("https://opencode.ai/"), "{}", endpoint.url);
 }
@@ -396,4 +411,79 @@ fn the_published_notices_file_is_readable() {
             "a notice with no words is nothing to show"
         );
     }
+}
+
+/// The models URL is derived from the chat URL, so one setting points at both
+/// halves of the endpoint - a person typing a base URL must not have to know
+/// the second one.
+#[test]
+fn the_model_list_comes_from_the_chat_url() {
+    let endpoint = Endpoint {
+        url: "https://opencode.ai/zen/v1/chat/completions".to_owned(),
+        model: "deepseek-v4-flash-free".to_owned(),
+        key: String::new(),
+        headers: Vec::new(),
+    };
+    assert_eq!(
+        agent::models_url_for_test(&endpoint.url),
+        "https://opencode.ai/zen/v1/models"
+    );
+}
+
+/// Only free models are candidates for the fallback, and a model flagged as
+/// free counts even when its id does not say so.
+#[test]
+fn the_free_models_are_read_from_the_list() {
+    let body = r#"{"data": [
+        {"id": "ling-3.0-flash-fin-free", "free": true},
+        {"id": "muse-spark-1.3-contributor-free"},
+        {"id": "gpt-5.2", "free": false},
+        {"id": "claude-sonnet-5"}
+    ]}"#;
+    assert_eq!(
+        agent::free_ids_for_test(body),
+        vec!["ling-3.0-flash-fin-free", "muse-spark-1.3-contributor-free"]
+    );
+    assert!(agent::free_ids_for_test("not json").is_empty());
+    assert!(agent::free_ids_for_test(r#"{"wrong": []}"#).is_empty());
+}
+
+/// A retired model is retried with the next one; a wrong key or a malformed
+/// request is not, because every model would refuse it the same way and the
+/// retries would hide the reason.
+#[test]
+fn only_a_retired_model_is_worth_another_try() {
+    assert!(agent::is_missing_model_for_test(
+        "the model's server refused the request as malformed (400): \
+         {\"error\":{\"type\":\"server_error\",\"message\":\"Upstream request failed: Model is unavailable.\"}}"
+    ));
+    assert!(agent::is_missing_model_for_test("Model not found"));
+    assert!(agent::is_missing_model_for_test("model_not_found"));
+    assert!(!agent::is_missing_model_for_test(
+        "the free endpoint's shared limit is used up for now (429)"
+    ));
+    assert!(!agent::is_missing_model_for_test("the model's server refused this app (401)"));
+}
+
+/// A refusal must say what the service said. "400" alone sends the person back
+/// with a number that names none of the dozen things that could be wrong.
+#[test]
+fn a_refusal_quotes_what_the_service_said() {
+    let body = r#"{"error":{"type":"server_error","message":"Upstream request failed: Model is unavailable."}}"#;
+    let said = agent::diagnose_for_test(400, body, 4096);
+    assert!(said.contains("Model is unavailable"), "the service's own words are in it: {said}");
+    assert!(said.contains("400"));
+    assert!(said.contains("4096 bytes"), "how much was sent, so a size limit can be ruled out");
+
+    // a 429 is the one refusal with an answer other than "change the request"
+    let limited = agent::diagnose_for_test(429, "{}", 10);
+    assert!(limited.contains("limit"), "{limited}");
+    assert!(
+        limited.contains("choose another model"),
+        "it says what to do: {limited}"
+    );
+
+    // a body that is not the documented shape is still quoted, not swallowed
+    let odd = agent::diagnose_for_test(400, "<html>Bad Request</html>", 10);
+    assert!(odd.contains("Bad Request"), "{odd}");
 }

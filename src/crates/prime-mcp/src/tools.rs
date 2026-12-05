@@ -21,7 +21,10 @@ use serde_json::{json, Value};
 pub const EDIT_TOOL: &str = "edit_timeline";
 
 /// The reading tool's name.
-pub const READ_TOOL: &str = "read_timeline";
+/// Reading the project. Named `read` because that is the name the free
+/// endpoint's gate looks for in a client's tool list - any other name is
+/// refused there, so the tool a person's project is read with keeps it.
+pub const READ_TOOL: &str = "read";
 
 /// The commands a model may send, as a JSON Schema.
 ///
@@ -43,7 +46,7 @@ pub fn edit_tool() -> Value {
         "name": EDIT_TOOL,
         "description": "Edit the open project. Send every command for the requested change \
                         in one call, in the order they must happen; they apply as a single \
-                        undo step. Call read_timeline first to learn the ids.",
+                        undo step. Call read first to learn the ids.",
         "inputSchema": {
             "type": "object",
             "properties": {

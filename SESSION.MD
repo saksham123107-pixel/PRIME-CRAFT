@@ -338,6 +338,23 @@ gh api repos/saksham123107-pixel/PRIME-CRAFT/check-runs/<job>/annotations \
 - **"Push from me":** not possible without a server holding a key. This is pull-on-open. Real push
   needs Firebase/FCM, which is a decision for the owner, not a dependency to add quietly.
 
+## 5d. Announcements (v0.0.10-beta)
+
+- **To send a notification:** edit `notices.json` on `main` in GitHub's web UI — add an entry at the
+  top with a **new** `id`, a `title`, a `body`, and an optional `url`. Commit. That is the whole
+  procedure; the long version is `docs/sending-notifications.md`.
+- **How it reaches a phone:** the app reads `raw.githubusercontent.com/.../main/notices.json` on
+  **every open** (a few hundred bytes), picks the newest entry whose id it has not shown, and shows
+  it — a notification on its own "Announcements" channel, plus a dismissible line on the home screen.
+- **Shown once per id, per phone.** The id is recorded *before* the notice is shown
+  (`noticeSeenIds` in `capcraft-settings`): a notice missed once beats one repeated forever.
+- **Rules, tested:** an entry with no `id` is dropped; title/body cut at 80/280 characters on a word
+  boundary; a broken file means no notices and never a crash; and CI now reads the **published file
+  itself**, so a hand edit that would silently send nothing fails the build instead.
+- **Not push.** The phone learns on next open. Minutes-seconds delivery needs FCM (a Google project,
+  `google-services.json`, ~1-2 MB + Play Services) — deliberately not added; owner's decision.
+- **Not verified on a device:** no notification has been received by a real phone yet.
+
 ## 6. Immediate next engineering tasks
 
 1. ~~Get the Gradle failure~~ — done; see §5. The workflow publishes it as annotations.
@@ -353,7 +370,9 @@ gh api repos/saksham123107-pixel/PRIME-CRAFT/check-runs/<job>/annotations \
 7. **Prove the updater on a phone** (§5c): install v0.0.8-beta, then open it and confirm the offer
    for v0.0.9-beta appears, Get downloads, and Android's installer takes it. This is the only way to
    know the loop works.
-8. Keep this file updated with each commit, workflow run, failure, fix, and verified artifact.
+8. **Prove a notice on a phone** (§5d): with v0.0.10-beta installed, edit `notices.json` with a new
+   id, reopen the app, and confirm the notification and the home-screen line appear exactly once.
+9. Keep this file updated with each commit, workflow run, failure, fix, and verified artifact.
 
 ## 7. Working rules
 

@@ -15,6 +15,16 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      side_by_side:
+        # A copy that installs beside the app instead of over it, for when an
+        # update is refused and the cause has to be found without touching
+        # what is installed. It carries its own package id, so it shares
+        # nothing: not the projects, not the settings, and uninstalling it
+        # takes none of them with it.
+        description: "Build a side-by-side copy (installs beside the app, package .sidebyside)"
+        type: boolean
+        default: false
 
 permissions:
   # read for the checkout; write to attach the APKs to the release on a tag
@@ -145,19 +155,42 @@ jobs:
           # what a PR proves is that the code compiles and the APK packs, not
           # that it can be published. Only a branch or a tag build is signed.
           unsigned=""
+          side=""
           if [ "${{ github.event_name }}" = pull_request ]; then unsigned="-Pcapcraft.unsigned=true"; fi
+          if [ "${{ inputs.side_by_side }}" = "true" ]; then side="-Pcapcraft.sidebyside=true"; fi
           bash ./gradlew --no-daemon --stacktrace --info assembleRelease \
             -Pcapcraft.abis=${{ matrix.abi }} \
             "-Pcapcraft.version=${{ steps.v.outputs.version }}" \
-            $unsigned \
+            $unsigned $side \
             2>&1 | tee "$GITHUB_WORKSPACE/gradle-${{ matrix.abi }}.log"
           status=${PIPESTATUS[0]}
           exit $status
+      - name: Upload the side-by-side build
+        # The diagnostic copy, and only that: it goes to the run's artifacts,
+        # never to a release. Nothing on the releases page is ever signed with
+        # a key that is not the release key.
+        if: github.event_name == 'workflow_dispatch' && inputs.side_by_side
+        uses: actions/upload-artifact@v4
+        with:
+          name: prime-craft-side-by-side-${{ matrix.abi }}
+          path: src/crates/capcraft-android/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
       - name: Check the APK's signature
         if: github.event_name != 'pull_request'
+        env:
+          # Without it, `gh api` fails, the comparison below finds nothing and
+          # the check passes by accident - which is how a broken key reaches a
+          # phone looking exactly like a fine one.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         # Says in one line which key the APK was signed with, and fails a tag
         # build signed with the debug key: that APK installs, but it cannot be
         # updated by a later build signed with the release key.
+        #
+        # It also compares the key against the last published release. An
+        # update is refused by Android when the two differ, and the person
+        # sees "App not installed" with nothing said about signing - which is
+        # exactly the report this check is here to answer before it happens.
         run: |
           apksigner="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/ | sort -V | tail -n 1)apksigner"
           apk="$(ls src/crates/capcraft-android/android/app/build/outputs/apk/release/*.apk | head -n 1)"
@@ -168,6 +201,30 @@ jobs:
               exit 1
             fi
             echo "::warning::the APK is signed with the Android debug key"
+          fi
+          # The same key as the last release, or this build cannot update it.
+          # A skipped comparison (first ever release, or the API unreachable)
+          # is a warning: it must not fail a build for being the first one.
+          ours="$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)"
+          # An annotation, so the key can be read without the log - the log
+          # lives on storage that is not always reachable.
+          echo "::notice title=Signing key::$ours"
+          previous="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" \
+                        --jq '[.[] | select((.prerelease|not) and (.draft|not) and (.assets | length > 0))][0].tag_name' \
+                        2>/dev/null || true)"
+          if [ -z "$ours" ] || [ -z "$previous" ]; then
+            echo "::warning title=Signing key not compared::no previous release to compare with, or the certificate could not be read"
+          else
+            held="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$previous" \
+                      --jq '.body' 2>/dev/null | sed -n 's/.*Signing key: \([0-9a-f]*\).*/\1/p' | head -n 1)"
+            if [ -z "$held" ]; then
+              echo "::warning title=Signing key not compared::$previous does not record its signing key, so there is nothing to compare with"
+            elif [ "$ours" != "$held" ]; then
+              echo "::error title=Signing key changed::this APK is signed with $ours but $previous was signed with $held. Android refuses such an update as \"App not installed\"; phones running $previous must uninstall before this can install, which deletes their projects."
+              exit 1
+            else
+              echo "signed with the same key as $previous ($ours)"
+            fi
           fi
       - name: Publish the Gradle failure
         if: failure()
@@ -227,7 +284,11 @@ jobs:
           | \`prime-craft-$tag-arm64-v8a.apk\` | 64-bit ARM — almost every phone since 2016 |
           | \`prime-craft-$tag-armeabi-v7a.apk\` | 32-bit ARM — older phones; no ONNX features |
 
-          Install the arm64-v8a APK unless the phone is 32-bit only. Enable \"install unknown apps\" for the browser or file manager you download with."
+          Install the arm64-v8a APK unless the phone is 32-bit only. Enable \"install unknown apps\" for the browser or file manager you download with.
+
+          Signing key: $(apksigner="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/ | sort -V | tail -n 1)apksigner"; "$apksigner" verify --print-certs "${apks[0]}" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)
+
+          This line is what a later build compares against: an APK signed with a different key cannot update this one, and phones see only \"App not installed\"."
           for apk in "${apks[@]}"; do
             cp "$apk" "prime-craft-$tag-${{ matrix.abi }}.apk"
             gh release upload "$tag" "prime-craft-$tag-${{ matrix.abi }}.apk" --repo "$GITHUB_REPOSITORY" --clobber
