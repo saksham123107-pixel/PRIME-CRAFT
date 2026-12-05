@@ -123,6 +123,19 @@ fun AiPanel(vm: EditorViewModel) {
 
             Spacer(Modifier.height(10.dp))
 
+            // What went wrong, in full: the service's own words are the
+            // diagnosis, and a toast cannot be read back.
+            val error = vm.aiError
+            if (error != null && !vm.aiThinking) {
+                Text(
+                    error,
+                    style = Type.Small.copy(color = Color(0xFFFF7A7A), fontSize = 12.sp),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                        .background(Color(0x33FF5A5A)).padding(8.dp),
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+
             // Where things stand: thinking, what the model said, or what it can do.
             val said = vm.aiSaid
             Text(
@@ -136,6 +149,17 @@ fun AiPanel(vm: EditorViewModel) {
                     fontSize = 12.sp,
                 ),
             )
+
+            // Which model actually answered: a retired one is passed over, and
+            // that is worth seeing rather than guessing at.
+            val used = vm.aiModelUsed
+            if (used != null && !vm.aiThinking) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "answered by $used",
+                    style = Type.Small.copy(color = Palette.TextSecondary, fontSize = 11.sp),
+                )
+            }
 
             Spacer(Modifier.height(4.dp))
             Box(Modifier.clickable { configuring = !configuring }) {

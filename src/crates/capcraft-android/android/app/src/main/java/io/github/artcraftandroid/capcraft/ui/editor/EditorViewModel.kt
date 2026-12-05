@@ -168,6 +168,17 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     /** What the last prompt said when it finished, in the model's own words. */
     var aiSaid: String? by mutableStateOf(null)
         private set
+    /** The model that answered, so a fallback from a retired one is visible. */
+    var aiModelUsed: String? by mutableStateOf(null)
+        private set
+    /**
+     * Why the last AI prompt failed, in the service's own words.
+     *
+     * Kept here rather than only in [message]: a toast truncates, and the
+     * detail is the whole diagnosis - which of a dozen things a refusal meant.
+     */
+    var aiError: String? by mutableStateOf(null)
+        private set
     /** The AI editor's settings, kept between prompts and between projects. */
     var aiUrl by mutableStateOf(settings(app).getString(AI_URL, "").orEmpty())
         private set
@@ -411,6 +422,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         viewModelScope.launch {
             aiThinking = true
             aiSaid = null
+            aiError = null
             val result = withContext(Threads.ai) {
                 runCatching {
                     io.github.artcraftandroid.capcraft.core.aiEdit(
@@ -424,9 +436,13 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                 timeline = reply.view
                 if (selected != null && clip(selected!!) == null) selected = null
                 aiSaid = reply.said
+                aiModelUsed = reply.model
                 scheduleSave()
                 message = if (reply.applied > 0) "AI: ${reply.applied} change(s)" else "The AI changed nothing"
-            }.onFailure { fail(it) }
+            }.onFailure {
+                aiError = it.userMessage
+                fail(it)
+            }
             aiThinking = false
         }
     }
