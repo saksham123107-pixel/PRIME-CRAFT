@@ -75,13 +75,17 @@ pub const PROVIDERS: &[(&str, &str, &str, &str)] = &[
         "",
     ),
     (
-        // 10,000 neurons a day at no charge - a few hundred prompts - and the
-        // allowance is per account, not per client, so a phone can use it.
+        // 10,000 neurons a day at no charge, shared by the models Workers Free
+        // may use, and the allowance is per account - a phone can use it. The
+        // model is one Cloudflare lists for the free plan and documents
+        // function calling for, which is what this app needs: a model that
+        // cannot call a tool cannot edit a video.
+        //
         // Its OpenAI-compatible surface, not the older `/ai/run/<model>` one,
         // so the model goes in the body.
         "Cloudflare",
         "https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1/chat/completions",
-        "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        "@cf/openai/gpt-oss-120b",
         "your account id, from the Workers AI page",
     ),
 ];
@@ -268,7 +272,7 @@ mod tests {
         let endpoint = settings.endpoint();
         assert!(endpoint.url.contains("accounts/abc123/ai"), "{}", endpoint.url);
         assert!(!endpoint.url.contains(ACCOUNT_SLOT));
-        assert_eq!(endpoint.model, "@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+        assert_eq!(endpoint.model, "@cf/openai/gpt-oss-120b");
     }
 
     #[test]

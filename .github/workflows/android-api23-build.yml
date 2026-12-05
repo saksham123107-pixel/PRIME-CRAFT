@@ -305,7 +305,7 @@ jobs:
           | Provider | What it asks for | Free allowance |
           |---|---|---|
           | **Groq** (fastest) | a key from \`console.groq.com\` | generous, per minute |
-          | **Cloudflare** | a token from \`dash.cloudflare.com\` and your account id | 10,000 neurons a day, no card |
+          | **Cloudflare** | a token from \`dash.cloudflare.com\` and your account id | 10,000 free neurons a day |
           | OpenRouter, OpenAI, Gemini | their own key | their own |
 
           One paste, once, kept on the phone - never sent anywhere except the endpoint you chose.
