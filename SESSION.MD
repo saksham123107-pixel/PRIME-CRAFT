@@ -398,6 +398,56 @@ Three faults found by re-reading the code against the report "no notification, n
 **Not verified on a device:** whether a notification is drawn and whether the APK installs. Both are
 now recorded only on success, so the next report is about what actually happened.
 
+## 5g. The free tier closed, and a key of your own (v0.0.13, v0.0.14-beta)
+
+**What broke.** The first prompt of the day answered:
+
+> Free usage limit reached. Free models work in OpenCode; subscribe to OpenCode Go.
+
+That is not a rate limit to wait out. OpenCode **closed its free tier to every client that is not
+its own** - their docs say other clients receive HTTP 403, even with a key - so no rebuild, header,
+user-agent or model change revives it. Every attempt at that would be the same mistake as the
+header bypass that was the old default, one layer deeper.
+
+**v0.0.13-beta.** The default moved to a provider that publishes a free tier for anyone:
+**Groq** (`llama-3.3-70b-versatile`, `api.groq.com/openai/v1/chat/completions`). `Endpoint::opencode_free`
+and its `OPENCODE_AGENT` identity header are **deleted** - a constructor for a service that refuses
+us is a trap. `ai_edit` now refuses **before the network** when there is no key, saying which box to
+fill; the sheet offers **Groq, OpenRouter, OpenAI, Gemini** by name (one tap fills URL + model), and
+carries a `Key` field.
+
+**v0.0.14-beta - Cloudflare.** The suggestion was to use Cloudflare's free tier; right family, one
+detail wrong: it still wants a token (no card, though) **and the account id is inside the URL**
+(`/client/v4/accounts/{account id}/ai/v1/chat/completions`), so a URL plus a token cannot address a
+model there. Hence:
+
+- `AiSettings.account` + a `{account}` slot in the offered URL, filled once in `endpoint()`.
+- `ProviderDefault.account_hint`: empty for the four that need none, so the **Account box appears only
+  for Cloudflare**. `missing_key_message()` names the **account id first** when that is what is
+  missing, so the person does not fix the wrong box twice.
+- `catalog_is_free()`: a hosted catalog (Cloudflare's) is asked for its model list when a model is
+  retired, even though there is a key - every entry on it is inside the same daily allowance. A list
+  that flags nothing is read as free; a list that flags anything is still filtered on the flag.
+
+**The bug CI caught that local reasoning did not:** `without_repeats()` was written to drop a model
+whose id repeats itself (`...-fp8-fast-fp8-fast`), and the first two versions both failed the test -
+one compared each id with itself and dropped every model, the next looked for a repeated *tail* when
+the repeat is an appended *fragment*. It now drops a name only when a shorter name is a prefix of it
+**and the extra part appears inside that shorter name**. There is no Rust toolchain in the agent's
+sandbox; CI is the compiler, and this is the second time the test has been worth its run.
+
+**Free routes, in the order the app offers them:** Groq (fastest, key only) → Cloudflare (10,000
+neurons/day, token + account id) → OpenRouter / OpenAI / Gemini (their own keys) → any other
+OpenAI-compatible endpoint, typed in.
+
+**Announcement:** `notices.json` top entry is `2026-12-06-ai-pick-a-provider` ("pick a provider,
+paste one thing"). It replaced `2026-12-05-ai-needs-key`, which was never right for long: the
+Cloudflare route changes what "one thing" is.
+
+**Release pipeline:** `concurrency.group` now includes `github.event_name`. Before, tagging a commit
+**cancelled the build of that same commit** on `main` (same ref-based group), so a tag could race the
+branch build it was cut from; runs that share a branch still cancel each other.
+
 ## 6. Immediate next engineering tasks
 
 1. ~~Get the Gradle failure~~ — done; see §5. The workflow publishes it as annotations.
@@ -419,11 +469,16 @@ now recorded only on success, so the next report is about what actually happened
    is the fastest way to know whether the free tier works at all or an own key is needed.
 10. **Confirm on a phone** (§5f): the permission prompt at start-up, a notification in the shade, and
     the `Check for updates` row offering v0.0.12-beta and installing it.
-11. Keep this file updated with each commit, workflow run, failure, fix, and verified artifact.
+11. **Prove the key on a phone** (§5g): in v0.0.14-beta, open the AI Editor, tap *Set up the AI*,
+    pick **Groq**, paste the key, and run one prompt. Then pick **Cloudflare**, paste a token and the
+    account id, and run another - the Account box appears only for it. A wrong box must be named
+    before any request goes out.
+12. Keep this file updated with each commit, workflow run, failure, fix, and verified artifact.
 
 ## 7. Working rules
 
-- Make changes on `android-6-api23-compat` unless the owner explicitly asks to merge or switch branches.
+- Work on the session's `arena/*` branch and merge to `main` by pull request. Never commit on a branch
+  that was not checked out deliberately (a failed checkout once committed 41 unrelated files).
 - Do not push experimental work to `main` without explicit approval.
 - ARMv7 is **not** a buildable target while ONNX Runtime has no 32-bit ARM Android binary (§5).
   Do not treat "build armeabi-v7a" as a bug to fix by changing flags; it needs the engine's
