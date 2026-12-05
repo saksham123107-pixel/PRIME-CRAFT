@@ -46,7 +46,7 @@ pub fn edit_tool() -> Value {
         "name": EDIT_TOOL,
         "description": "Edit the open project. Send every command for the requested change \
                         in one call, in the order they must happen; they apply as a single \
-                        undo step. Call read_timeline first to learn the ids.",
+                        undo step. Call read first to learn the ids.",
         "inputSchema": {
             "type": "object",
             "properties": {

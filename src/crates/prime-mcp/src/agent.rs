@@ -346,9 +346,10 @@ fn send(
         // and not whoever is reading the report. An HTTP error is a Response
         // in ureq, not a transport failure, so its body is read here too.
         Err(ureq::Error::Status(code, response)) => {
-            let detail = read_body(response)
-                .map(|text| diagnose(code, &text, request_body.len()))
-                .unwrap_or_else(|| format!("the model's server answered {code}, and said nothing else"));
+            let detail = read_body(response).map_or_else(
+                |_| format!("the model's server answered {code}, and said nothing else"),
+                |text| diagnose(code, &text, request_body.len()),
+            );
             return Err(detail);
         }
         Err(error) => return Err(format!("could not reach the model: {error}")),
@@ -429,7 +430,7 @@ fn diagnose(code: u16, body: &str, sent: usize) -> String {
         // answer that is not "change something": wait, or use your own key.
         429 => format!(
             "the free endpoint's shared limit is used up for now (429): {reason}. \
-             Try again later, or put your own endpoint and key under "Change the model"."
+             Try again later, or choose another model and key in the AI Editor."
         ),
         _ => format!("the model's server answered {code}: {reason}"),
     }

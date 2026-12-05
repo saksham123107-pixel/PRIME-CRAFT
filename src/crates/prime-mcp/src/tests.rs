@@ -463,7 +463,10 @@ fn a_refusal_quotes_what_the_service_said() {
     // a 429 is the one refusal with an answer other than "change the request"
     let limited = agent::diagnose_for_test(429, "{}", 10);
     assert!(limited.contains("limit"), "{limited}");
-    assert!(limited.contains("own endpoint"), "it says what to do: {limited}");
+    assert!(
+        limited.contains("choose another model"),
+        "it says what to do: {limited}"
+    );
 
     // a body that is not the documented shape is still quoted, not swallowed
     let odd = agent::diagnose_for_test(400, "<html>Bad Request</html>", 10);
