@@ -1,9 +1,9 @@
 {
   "notices": [
     {
-      "id": "2026-12-04-ai-400",
-      "title": "AI Editor: known bug, being fixed",
-      "body": "Prompts are currently failing with \"error 400\". That is on us, not you. A fix is on the way - nothing you have made is affected.",
+      "id": "2026-12-05-ai-needs-key",
+      "title": "AI Editor: needs your own key now",
+      "body": "OpenCode's free AI stopped working for apps outside its own (they now ask for a subscription). Tap Change the model in the AI Editor, pick Groq (free), paste its key. Everything else works as before.",
       "url": ""
     },
     {
