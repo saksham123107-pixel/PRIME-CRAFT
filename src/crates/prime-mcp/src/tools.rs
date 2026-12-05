@@ -26,6 +26,9 @@ pub const EDIT_TOOL: &str = "edit_timeline";
 /// refused there, so the tool a person's project is read with keeps it.
 pub const READ_TOOL: &str = "read";
 
+/// The tool that says what is already applied.
+pub const APPLIED_TOOL: &str = "applied_commands";
+
 /// The commands a model may send, as a JSON Schema.
 ///
 /// Generated from [`Command`] itself, so the descriptions are the engine's
@@ -53,6 +56,25 @@ pub fn edit_tool() -> Value {
                 "commands": command_schema(),
             },
             "required": ["commands"],
+        },
+    })
+}
+
+/// A command list that has already been applied, as the request carries it.
+///
+/// Not the editing tool: it cannot be used to ask for another edit, and
+/// offering it again would let a model repeat what is already on the timeline.
+/// It exists so the request can say *which* commands are already applied
+/// without re-sending them - the largest thing a long prompt accumulates - and
+/// so the next round continues from them instead of from nothing.
+pub fn applied_commands_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "note": {
+                "type": "string",
+                "description": "One short sentence: what these already-applied commands did.",
+            },
         },
     })
 }

@@ -71,6 +71,12 @@ fun AiPanel(vm: EditorViewModel) {
     var model by remember(vm.aiModel) { mutableStateOf(vm.aiModel) }
     var key by remember(vm.aiKey) { mutableStateOf(vm.aiKey) }
     var account by remember(vm.aiAccount) { mutableStateOf(vm.aiAccount) }
+    // Kept as it is typed. Saving only on Done lost the key whenever the sheet
+    // was closed any other way - the back gesture, a tap outside, the editor
+    // behind it - and the next prompt then asked for a key the person had
+    // already pasted. That is a bad trade for one small write per keystroke:
+    // the file is a handful of strings.
+    val keep: () -> Unit = { vm.aiConfigure(url, model, key, account) }
 
     PanelFrame(
         title = "AI Editor",
@@ -78,9 +84,7 @@ fun AiPanel(vm: EditorViewModel) {
         height = 300.dp,
         titleOnTop = true,
         onDone = {
-            // Settings are kept as the sheet closes, so the next prompt is a
-            // prompt and not a setup.
-            vm.aiConfigure(url, model, key, account)
+            keep()
             vm.panel = null
         },
     ) {
@@ -161,8 +165,16 @@ fun AiPanel(vm: EditorViewModel) {
             val used = vm.aiModelUsed
             if (used != null && !vm.aiThinking) {
                 Spacer(Modifier.height(2.dp))
+                // The model, the rounds, and the size of the biggest request:
+                // a refusal about size is answered by a number, not a guess,
+                // and the person can send this line instead of describing it.
+                val size = if (vm.aiLargestRequest > 1024) {
+                    "${vm.aiLargestRequest / 1024} KB"
+                } else {
+                    "${vm.aiLargestRequest} bytes"
+                }
                 Text(
-                    "answered by $used",
+                    "answered by $used · ${vm.aiRounds} round(s) · largest request $size",
                     style = Type.Small.copy(color = Palette.TextSecondary, fontSize = 11.sp),
                 )
             }
@@ -212,6 +224,7 @@ fun AiPanel(vm: EditorViewModel) {
                                 .clickable {
                                     url = provider.url
                                     model = provider.model
+                                    keep()
                                 }
                                 .padding(horizontal = 10.dp, vertical = 7.dp),
                         ) {
@@ -234,16 +247,40 @@ fun AiPanel(vm: EditorViewModel) {
                     ?.accountHint
                     .orEmpty()
                 if (accountHint.isNotEmpty()) {
-                    Field("Account", accountHint, account) { account = it }
+                    Field("Account", accountHint, account) {
+                        account = it
+                        keep()
+                    }
                 }
-                Field("Key", "paste the provider's key", key) { key = it }
-                Field("Endpoint", "https://…/v1/chat/completions", url) { url = it }
-                Field("Model", "the provider's model id", model) { model = it }
+                Field("Key", "paste the provider's key", key) {
+                    key = it
+                    keep()
+                }
+                Field("Endpoint", "https://…/v1/chat/completions", url) {
+                    url = it
+                    keep()
+                }
+                Field("Model", "the provider's model id", model) {
+                    model = it
+                    keep()
+                }
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "Your key stays on this phone, in the app's own settings. It is sent only to " +
                         "the endpoint above - and never to anywhere else, this app has no server " +
                         "of its own to pass it to.",
+                    style = Type.Small.copy(color = Palette.TextSecondary, fontSize = 11.sp),
+                )
+                // The question that comes up every time: can this editor be
+                // driven from outside? The honest answer is Android's own rule,
+                // said here rather than discovered by trying it.
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "OpenCode, MCP or another app cannot drive this editor. Android keeps each " +
+                        "app in its own space, and this one publishes no port and no service, " +
+                        "so nothing else on the phone - or on your computer - can reach it. " +
+                        "The AI Editor runs the model itself; the endpoint above is the only " +
+                        "thing it talks to.",
                     style = Type.Small.copy(color = Palette.TextSecondary, fontSize = 11.sp),
                 )
             }

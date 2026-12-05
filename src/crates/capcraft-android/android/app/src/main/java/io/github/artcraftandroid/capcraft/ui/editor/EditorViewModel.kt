@@ -172,6 +172,9 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         private set
     /** The model that answered, so a fallback from a retired one is visible. */
     var aiModelUsed: String? by mutableStateOf(null)
+    /** How many rounds it took and the largest request, shown under the answer. */
+    var aiRounds: Int by mutableStateOf(0)
+    var aiLargestRequest: Int by mutableStateOf(0)
         private set
     /**
      * Why the last AI prompt failed, in the service's own words.
@@ -448,6 +451,8 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                 if (selected != null && clip(selected!!) == null) selected = null
                 aiSaid = reply.said
                 aiModelUsed = reply.model
+                aiRounds = reply.rounds
+                aiLargestRequest = reply.largestRequest
                 scheduleSave()
                 message = if (reply.applied > 0) "AI: ${reply.applied} change(s)" else "The AI changed nothing"
             }.onFailure {

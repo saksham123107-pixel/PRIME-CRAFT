@@ -154,6 +154,12 @@ pub struct Outcome {
     /// model is passed over for a live one, and this is how that is seen
     /// rather than guessed at.
     pub model: String,
+    /// How many rounds it took, and the largest request that was sent. Said
+    /// rather than guessed at: a request that grows until a server refuses it
+    /// is a size problem, and a size is something a person can report.
+    pub rounds: usize,
+    /// The largest request body sent, in bytes.
+    pub largest_request: usize,
 }
 
 /// Runs `prompt` against `project`, calling the editing tools until the model
@@ -173,8 +179,14 @@ pub fn run(
         json!({ "role": "user", "content": prompt }),
     ];
 
-    let functions = json!([tools::edit_tool(), read_tool()]);
+    let functions = functions();
+    let mut tools = functions.clone();
+    // The command lists already sent this prompt, in order: the model's next
+    // round is told to continue from them instead of repeating them.
+    let mut trimmed: Vec<Value> = Vec::new();
     let mut applied = 0;
+    let mut rounds = 0;
+    let mut largest_request = 0;
     // A retired model answers "Model is unavailable" whatever was asked of it,
     // so the first round is the place to notice and move on. The candidates
     // are the one named and, for an endpoint with no key, the free ones it
@@ -191,7 +203,8 @@ pub fn run(
     // handed half of somebody else's work.
     let mut first_round = true;
     for _ in 0..ROUNDS {
-        let reply = match send(endpoint, &messages, &functions, &model) {
+        rounds += 1;
+        let reply = match send(endpoint, &messages, &tools, &model, &mut largest_request) {
             Ok(reply) => reply,
             Err(error) => {
                 // A refused key or a malformed request fails the same way for
@@ -241,6 +254,8 @@ pub fn run(
                 said,
                 applied,
                 model: model.clone(),
+                rounds,
+                largest_request,
             });
         }
 
@@ -271,7 +286,22 @@ pub fn run(
                 // Reading is free and never fails the prompt: a model that
                 // cannot see the timeline would guess an id, which is worse
                 // than an empty answer it can retry from.
-                tools::READ_TOOL => (project.read(), 0),
+                tools::READ_TOOL => {
+                    let asked = call
+                        .get("function")
+                        .and_then(|function| function.get("arguments"))
+                        .and_then(Value::as_str)
+                        .and_then(|arguments| serde_json::from_str::<Value>(arguments).ok())
+                        .and_then(|arguments| arguments.get("clips").and_then(Value::as_u64))
+                        .unwrap_or(0) as usize;
+                    (only_first(project.read(), asked), 0)
+                }
+                // The applied list is already here: this only says which of it
+                // the model should not repeat.
+                tools::APPLIED_TOOL => (
+                    json!({ "applied": trimmed.last().cloned().unwrap_or(Value::Null) }),
+                    0,
+                ),
                 other => (json!({ "error": format!("there is no tool {other}") }), 0),
             };
             applied += changed;
@@ -280,6 +310,18 @@ pub fn run(
                 "tool_call_id": id,
                 "content": result.to_string(),
             }));
+            // Every command list is kept and appended, never re-sent: the
+            // largest thing in a request is what was already appended, and
+            // re-sending it is how a request grows until a server refuses it.
+            trimmed.push(json!({ "commands": arguments }));
+        }
+        // A request has a size the server will not go past, and an edit's
+        // commands are the bulk of it. So each round carries only what the next
+        // one needs: read the timeline once, then edit; once commands have been
+        // sent, the tool that appends to them is no longer offered.
+        tools = next_tools(&trimmed, &functions);
+        if trimmed.len() > MAX_ROUNDS_SENT {
+            trimmed.drain(..trimmed.len() - MAX_ROUNDS_SENT);
         }
     }
     Err(format!(
@@ -293,8 +335,42 @@ fn read_tool() -> Value {
         "name": tools::READ_TOOL,
         "description": "The project as the app saves it: every clip, its id, its place, \
                         and the effects on it. Call this before editing.",
-        "inputSchema": { "type": "object", "properties": {} },
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                // A project with many clips reads back long, and that read is
+                // re-sent with every round after it. Asking for fewer is what
+                // keeps a big project's request inside a server's limit; zero
+                // means the whole timeline.
+                "clips": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "How many clips to return, from the first. Omit for all.",
+                },
+            },
+        },
     })
+}
+
+/// A timeline read, narrowed to the first `clips` clips when a model asked for
+/// fewer than all of them.
+///
+/// The narrowing is by clip and nothing else: the answer keeps every other
+/// field it came with, so a model that asked for twelve clips still sees the
+/// document's shape, its settings and how many there really are.
+fn only_first(read: Value, clips: usize) -> Value {
+    if clips == 0 {
+        return read;
+    }
+    let mut read = read;
+    let key = ["clips", "items", "timeline"]
+        .into_iter()
+        .find(|key| read.get(key).map(Value::is_array).unwrap_or(false));
+    let Some(key) = key else { return read };
+    if let Some(list) = read.get_mut(key).and_then(Value::as_array_mut) {
+        list.truncate(clips);
+    }
+    read
 }
 
 /// Applies one `edit_timeline` call and says how many commands it carried.
@@ -319,6 +395,7 @@ fn send(
     messages: &[Value],
     tools: &Value,
     model: &str,
+    largest_request: &mut usize,
 ) -> Result<Value, String> {
     let body = json!({
         "model": model,
@@ -339,6 +416,9 @@ fn send(
         request = request.set(name, value);
     }
     let request_body = body.to_string();
+    // What the server will be asked to accept, kept so a "too large" can be
+    // reported as a number instead of a guess.
+    *largest_request = (*largest_request).max(request_body.len());
     let response = match request.send_string(&request_body) {
         Ok(response) => response,
         // A refused request carries the reason in its body, and without it
@@ -361,6 +441,74 @@ fn send(
             "the model's answer was not JSON: {error}. It said: {}",
             preview(&body, 300)
         )
+    })
+}
+
+/// How many rounds of applied commands travel with the next request.
+///
+/// One: the last round is what the next edit continues from. The rounds before
+/// it are already reflected in the timeline the model read, and carrying them
+/// is how a long prompt grows a request a server refuses.
+const MAX_ROUNDS_SENT: usize = 1;
+
+/// The tools one round needs, given the commands already applied.
+///
+/// The first round gets both: the model reads the timeline and may edit in the
+/// same answer. Once commands have been sent, the tool that appends to them is
+/// not offered again - the next edit is a fresh list, and repeating what was
+/// already applied is the one thing that must not happen.
+fn next_tools(applied: &[Value], functions: &Value) -> Value {
+    if applied.is_empty() {
+        return functions.clone();
+    }
+    functions
+        .as_array()
+        .map(|tools| {
+            Value::Array(
+                tools
+                    .iter()
+                    .filter(|tool| {
+                        tool.get("function")
+                            .and_then(|function| function.get("name"))
+                            .and_then(Value::as_str)
+                            != Some(tools::EDIT_TOOL)
+                    })
+                    .cloned()
+                    .collect(),
+            )
+        })
+        .unwrap_or_else(|| functions.clone())
+}
+
+/// What the wire sees for one tool: the OpenAI function shape, built from the
+/// function itself.
+fn as_function(function: Value) -> Value {
+    json!({ "type": "function", "function": function })
+}
+
+/// The tools as the request carries them: the OpenAI wire shape, where each
+/// entry is `{"type":"function","function":{"name":…}}`.
+///
+/// Sending the function alone - name, description and schema at the top level -
+/// is refused by every strict implementation with
+/// "'tools.0.type': property 'type' is missing", which is a 400 that says
+/// nothing about the edit the person asked for.
+fn functions() -> Value {
+    json!([
+        as_function(tools::edit_tool()),
+        as_function(read_tool()),
+        as_function(applied_tool()),
+    ])
+}
+
+/// The tool that says what is already applied, without re-sending it.
+fn applied_tool() -> Value {
+    json!({
+        "name": tools::APPLIED_TOOL,
+        "description": "The commands already applied in this prompt, as a short note. \
+                        Call this instead of repeating them: they are on the timeline \
+                        already, and asking for them again would apply them twice.",
+        "inputSchema": tools::applied_commands_schema(),
     })
 }
 
@@ -531,6 +679,24 @@ pub(crate) fn edit_for_test(
 #[cfg(test)]
 pub(crate) fn models_url_for_test(chat: &str) -> String {
     models_url(chat)
+}
+
+/// [`functions`], for the tests.
+#[cfg(test)]
+pub(crate) fn tools_for_test() -> Value {
+    functions()
+}
+
+/// [`only_first`], for the tests.
+#[cfg(test)]
+pub(crate) fn only_first_for_test(read: Value, clips: usize) -> Value {
+    only_first(read, clips)
+}
+
+/// [`next_tools`], for the tests.
+#[cfg(test)]
+pub(crate) fn next_tools_for_test(applied: &[Value]) -> Value {
+    next_tools(applied, &functions())
 }
 
 /// [`without_repeats`], for the tests.
