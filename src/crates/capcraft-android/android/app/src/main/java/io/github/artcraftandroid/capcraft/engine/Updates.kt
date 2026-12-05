@@ -60,6 +60,20 @@ object Updates {
     var available: Release? = null
         private set
 
+    /**
+     * Whether this app may post a notification at all.
+     *
+     * It matters before the first one: Android 13 and later silently drop
+     * everything an app posts until it is granted, so a phone that never
+     * granted it shows nothing and says nothing about why.
+     */
+    fun canNotify(context: Context): Boolean =
+        Build.VERSION.SDK_INT < 33 ||
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.POST_NOTIFICATIONS,
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
     /** The version name this app is running, as the build stamped it. */
     fun installedName(context: Context): String = runCatching {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName
@@ -141,7 +155,36 @@ object Updates {
      * and nothing in the app waits for it.
      */
     fun check(context: Context) {
-        if (!due(context)) return
+        if (!due(context)) {
+            // Nothing to ask today, but the screen still has to learn where
+            // things stand - and an offer already found is still on offer.
+            lastLookMs = lastLookMs.takeIf { it > 0 } ?: System.currentTimeMillis()
+            return
+        }
+        look(context)
+    }
+
+    /**
+     * Looks now, whatever the last check said.
+     *
+     * For the person who tapped "Check for updates": waiting until tomorrow
+     * because the app looked once is not an answer, and being told nothing
+     * happened reads as broken.
+     */
+    fun checkNow(context: Context, then: (Release?) -> Unit = {}) {
+        look(context, then)
+    }
+
+    /** When the last look finished, so a screen can tell "not yet" from "nothing". */
+    @Volatile
+    var lastLookMs: Long = 0L
+        private set
+
+    /** Whether any look has finished since the app started. */
+    fun hasChecked(): Boolean = lastLookMs > 0L
+
+    /** One look: ask, and offer what comes back. */
+    private fun look(context: Context, then: (Release?) -> Unit = {}) {
         val app = context.applicationContext
         val code = installedCode(app)
         if (code <= 0) return
@@ -150,16 +193,27 @@ object Updates {
         val abi = abiOfVersionCode(code.toUInt()) ?: nativeAbi()
         scope.launch {
             val found = withContext(Dispatchers.IO) { runCatching { checkUpdate(code.toUInt(), abi) }.getOrNull() }
+            lastLookMs = System.currentTimeMillis()
+            // The answer goes to whoever asked as well as into [available]: a
+            // screen showing "checking…" has to be able to stop.
+            then(found)
+            // Only an answer that was read counts as having checked. Marking a
+            // failed attempt as today's leaves the app silent for a day after
+            // a moment of bad signal - the one time it cannot retry.
+            val release = found ?: return@launch
             app.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE).edit()
                 .putLong(LAST_CHECK, System.currentTimeMillis())
                 .apply()
-            val release = found ?: return@launch
             available = release
             val prefs = app.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE)
             // One notification per version, not one per check.
             if (prefs.getString(SEEN_TAG, null) == release.tag) return@launch
-            prefs.edit().putString(SEEN_TAG, release.tag).apply()
-            notify(app, release)
+            // Recorded only once it was actually posted: remembering a
+            // notification that permission dropped would lose it for good,
+            // and the person would never know there was an update.
+            if (notify(app, release)) {
+                prefs.edit().putString(SEEN_TAG, release.tag).apply()
+            }
         }
     }
 
@@ -181,28 +235,28 @@ object Updates {
             val seen = prefs.getStringSet(SEEN_NOTICES, emptySet()).orEmpty()
             val next = all.firstOrNull { it.id !in seen } ?: return@launch
             notice = next
-            // Kept before it is shown: a notice shown twice is worse than one
-            // missed, and the id is what makes that true.
-            prefs.edit().putStringSet(SEEN_NOTICES, seen + next.id).apply()
-            notifyNotice(app, next)
+            val posted = notifyNotice(app, next)
+            val granted = canNotify(app)
+            // Recorded once it has been shown, or when the phone will never
+            // show it: a notice held back for a missing permission would come
+            // back on every open, and one dropped after being recorded would
+            // never be seen at all. Either way, not both.
+            if (posted || !granted) {
+                prefs.edit().putStringSet(SEEN_NOTICES, seen + next.id).apply()
+            }
         }
     }
 
     /** Says a notice exists; tapping opens the app, where it is on the home screen. */
-    private fun notifyNotice(context: Context, notice: Notice) {
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+    private fun notifyNotice(context: Context, notice: Notice): Boolean {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.getNotificationChannel(NOTICE_CHANNEL) == null) {
             manager.createNotificationChannel(
                 NotificationChannel(NOTICE_CHANNEL, "Announcements", NotificationManager.IMPORTANCE_DEFAULT),
             )
         }
-        if (Build.VERSION.SDK_INT >= 33 &&
-            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
-            // the home screen still shows it; nothing is lost by being silent
-            return
-        }
+        // the home screen still shows it, so a refusal is not a failure
+        if (!canNotify(context)) return false
         val tap = PendingIntent.getActivity(
             context,
             2,
@@ -210,7 +264,7 @@ object Updates {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        runCatching {
+        return runCatching {
             manager.notify(
                 1003,
                 NotificationCompat.Builder(context, NOTICE_CHANNEL)
@@ -218,11 +272,12 @@ object Updates {
                     .setContentTitle(notice.title.ifEmpty { "PRIME CRAFT" })
                     .setContentText(notice.body)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(notice.body))
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
                     .setAutoCancel(true)
                     .setContentIntent(tap)
                     .build(),
             )
-        }
+        }.isSuccess
     }
 
     /** The ABI of the library actually loaded, for a build that packaged several. */
@@ -239,9 +294,9 @@ object Updates {
         }
     }
 
-    /** Says a new version exists; tapping downloads it. */
-    private fun notify(context: Context, release: Release) {
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+    /** Says a new version exists; tapping starts the download. False if it could not be posted. */
+    private fun notify(context: Context, release: Release): Boolean {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return false
         // Channels arrived in Android 8.0 (API 26); older phones draw the
         // notification without one.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.getNotificationChannel(CHANNEL) == null) {
@@ -249,15 +304,11 @@ object Updates {
                 NotificationChannel(CHANNEL, "New versions", NotificationManager.IMPORTANCE_DEFAULT),
             )
         }
-        // Android 13 (API 33) asks before an app may post; without the
-        // permission the app is still silent rather than broken, and the
-        // update is offered on the home screen instead.
-        if (Build.VERSION.SDK_INT >= 33 &&
-            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
+        // Android 13 (API 33) asks before an app may post. Without the grant
+        // this posts nothing - and says so, so the caller does not record it
+        // as shown. The permission is asked for at start-up, and the update is
+        // on the home screen either way, so nothing is lost by being silent.
+        if (!canNotify(context)) return false
         // The tap starts the download in the app. A browser would make the
         // person find the right APK for their phone and install it by hand,
         // which is the step that goes wrong.
@@ -272,18 +323,20 @@ object Updates {
         // the binding is unsigned (Rust `u64`); megabytes in a sentence are not
         val bytes = release.size.toLong()
         val size = if (bytes > 0) " · ${bytes / (1024 * 1024)} MB" else ""
-        runCatching {
+        return runCatching {
             manager.notify(
                 1001,
                 NotificationCompat.Builder(context, CHANNEL)
                     .setSmallIcon(android.R.drawable.stat_sys_download_done)
                     .setContentTitle("PRIME CRAFT ${release.name} is out")
                     .setContentText("Tap to get the new version$size")
+                    .setStyle(NotificationCompat.BigTextStyle().bigText("Tap to get the new version$size"))
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
                     .setAutoCancel(true)
                     .setContentIntent(open)
                     .build(),
             )
-        }
+        }.isSuccess
     }
 
     /**

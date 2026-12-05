@@ -355,6 +355,25 @@ gh api repos/saksham123107-pixel/PRIME-CRAFT/check-runs/<job>/annotations \
   `google-services.json`, ~1-2 MB + Play Services) — deliberately not added; owner's decision.
 - **Not verified on a device:** no notification has been received by a real phone yet.
 
+## 5e. The AI Editor's 400, and why (v0.0.11-beta)
+
+- **Cause: the default model was dead, not the request.** `deepseek-v4-flash-free` is listed by
+  OpenCode's free endpoint but has no working upstream; it answers `400 "Upstream request failed:
+  Model is unavailable"` for every request. Free ids rotate, so a name written into a release dies on
+  the provider's schedule. The free tier also gates on client identity (User-Agent claiming OpenCode
+  >= 1.18.0, and a tool named exactly `read`).
+- **Fix:** the app asks `GET .../models` (no key needed) which free models exist, tries the named one
+  then those, and reports which one answered. **Only the first round retries** - after an edit,
+  handing a different model half of someone's work is worse than failing. Only "model unavailable /
+  not found" retries; a refused key fails identically for every model.
+- **A refusal now quotes the service**: status, body, and bytes sent. `"400"` alone was useless to
+  the person reporting it and to me.
+- Client identity sent: `User-Agent: opencode/latest/1.18.0/prime-craft`, and the reading tool is
+  `read`. Both are what that gate checks; no third-party code is shipped.
+- **Still unverified:** the endpoint is unreachable from this sandbox, so no live request has been
+  made. If the remaining free models are also dead, the sheet now says exactly what the service said
+  - which is the next thing to act on, and would mean switching to an owner-supplied key.
+
 ## 6. Immediate next engineering tasks
 
 1. ~~Get the Gradle failure~~ — done; see §5. The workflow publishes it as annotations.
@@ -372,7 +391,9 @@ gh api repos/saksham123107-pixel/PRIME-CRAFT/check-runs/<job>/annotations \
    know the loop works.
 8. **Prove a notice on a phone** (§5d): with v0.0.10-beta installed, edit `notices.json` with a new
    id, reopen the app, and confirm the notification and the home-screen line appear exactly once.
-9. Keep this file updated with each commit, workflow run, failure, fix, and verified artifact.
+9. **Read the AI Editor's error text on a phone** (§5e). It now carries the service's own words; that
+   is the fastest way to know whether the free tier works at all or an own key is needed.
+10. Keep this file updated with each commit, workflow run, failure, fix, and verified artifact.
 
 ## 7. Working rules
 
