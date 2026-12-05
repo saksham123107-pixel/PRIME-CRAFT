@@ -172,9 +172,24 @@ fn the_free_endpoint_names_a_session_and_no_key() {
     let endpoint = agent::Endpoint::opencode_free("deepseek-v4-flash-free", "prime-craft-1");
     assert_eq!(endpoint.model, "deepseek-v4-flash-free");
     assert!(endpoint.key.is_empty(), "no key is sent");
-    assert_eq!(
-        endpoint.headers,
-        vec![("x-opencode-session".to_owned(), "prime-craft-1".to_owned())]
+    // The session header names the session; the User-Agent names the client,
+    // which is what the free tier's gate reads. Both are the point of this
+    // endpoint, so both are asserted - the list itself is free to grow.
+    let header = |name: &str| {
+        endpoint
+            .headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    };
+    assert_eq!(header("x-opencode-session"), Some("prime-craft-1"));
+    assert!(
+        header("User-Agent").unwrap_or_default().contains("opencode/latest/1.18.0"),
+        "the client identifies itself as the version the free tier requires"
+    );
+    assert!(
+        header("User-Agent").unwrap_or_default().contains("prime-craft"),
+        "and says whose client it is, rather than pretending to be theirs"
     );
     assert!(endpoint.url.starts_with("https://opencode.ai/"), "{}", endpoint.url);
 }
