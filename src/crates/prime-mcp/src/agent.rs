@@ -74,10 +74,14 @@ impl Endpoint {
 /// publish one, answers nothing and the caller keeps the name it had.
 pub fn free_models(endpoint: &Endpoint) -> Vec<String> {
     let url = models_url(&endpoint.url);
-    let reply = ureq::get(&url)
+    let mut request = ureq::get(&url)
         .timeout(Duration::from_secs(15))
-        .set("User-Agent", "PRIME-CRAFT")
-        .call();
+        .set("User-Agent", "PRIME-CRAFT");
+    // A catalog that has a key may still refuse to be listed without it.
+    if !endpoint.key.trim().is_empty() {
+        request = request.set("Authorization", &format!("Bearer {}", endpoint.key));
+    }
+    let reply = request.call();
     let body = match reply.map(|response| read_body(response)) {
         Ok(Ok(body)) => body,
         _ => return Vec::new(),
@@ -85,7 +89,16 @@ pub fn free_models(endpoint: &Endpoint) -> Vec<String> {
     free_ids(&body)
 }
 
-/// The ids of the free models in a `/models` answer.
+/// The ids of the models in a `/models` answer that cost nothing to ask.
+///
+/// Free model ids rotate: one is retired and the next takes its place, and a
+/// request naming the retired one is refused with "Model is unavailable" - a
+/// 400 that looks like a malformed request and is nothing of the sort. Asking
+/// the endpoint what it has, instead of trusting a name written into the app,
+/// is what stops a release from going dead when a provider retires a model.
+/// An endpoint whose catalog is free but whose entries are not flagged (a
+/// hosted catalog like Cloudflare's) lists everything it has, so all of it is
+/// taken: there, "no flag" means "no charge to try", not "unknown".
 fn free_ids(body: &str) -> Vec<String> {
     let value: Value = match serde_json::from_str(body) {
         Ok(value) => value,
@@ -95,9 +108,18 @@ fn free_ids(body: &str) -> Vec<String> {
         Some(entries) => entries,
         None => return Vec::new(),
     };
+    // Whether any entry is flagged at all decides how to read the list: a
+    // catalog that flags some entries is a shared one, and only the flagged
+    // ones are free.
+    let flags_anything = entries
+        .iter()
+        .any(|entry| entry.get("free").and_then(Value::as_bool).is_some());
     entries
         .iter()
         .filter(|entry| {
+            if !flags_anything {
+                return true;
+            }
             // Either flagged free, or named like one: the flag is authoritative
             // when present, the suffix is the convention when it is not.
             let flagged = entry.get("free").and_then(Value::as_bool);
@@ -344,21 +366,46 @@ fn send(
 
 /// The models to try, best first, for this endpoint.
 ///
-/// The named one is tried first: a person who set a model means it. Only an
-/// endpoint with no key gets the fallbacks, because those are a provider's
-/// rotating free list rather than anything this app chose.
+/// The named one is tried first: a person who set a model means it. The
+/// fallbacks are a provider's own list of what it has, and only two kinds of
+/// endpoint get one: an endpoint with no key (its free list is all there is)
+/// and a catalog that is free by nature, where a retired model is a stale id
+/// rather than a bill.
 fn candidates(endpoint: &Endpoint) -> Vec<String> {
     let mut models = vec![endpoint.model.clone()];
-    if endpoint.key.trim().is_empty() {
+    if endpoint.key.trim().is_empty() || catalog_is_free(endpoint) {
         for model in free_models(endpoint) {
             if !models.contains(&model) {
                 models.push(model);
             }
         }
     }
+    let mut models = without_repeats(models);
     // `run` pops from the end, so the best has to be last.
     models.reverse();
     models
+}
+
+/// A hosted catalog that charges nothing per model: the provider's own list is
+/// as good a fallback as a keyless free tier's, because every entry on it is
+/// answered within the same daily allowance.
+fn catalog_is_free(endpoint: &Endpoint) -> bool {
+    let url = endpoint.url.to_lowercase();
+    url.contains("/accounts/") && url.contains("/ai/v1/")
+}
+
+/// Drops a model whose own id already names the provider's fallback: a
+/// provider's id can contain the provider's prefix, and appending it again
+/// asks for "llama-3.3-70b-instruct-fp8-fast-fp8-fast".
+fn without_repeats(models: Vec<String>) -> Vec<String> {
+    models
+        .into_iter()
+        .filter(|model| {
+            let last = model.rsplit('/').next().unwrap_or(model).to_lowercase();
+            let head = model.to_lowercase().replace(&last, "");
+            head.is_empty() || last.is_empty() || !head.contains(&last)
+        })
+        .collect()
 }
 
 /// Whether a refusal means this model is gone rather than the request wrong.
@@ -454,6 +501,18 @@ pub(crate) fn edit_for_test(
 #[cfg(test)]
 pub(crate) fn models_url_for_test(chat: &str) -> String {
     models_url(chat)
+}
+
+/// [`without_repeats`], for the tests.
+#[cfg(test)]
+pub(crate) fn without_repeats_for_test(models: Vec<String>) -> Vec<String> {
+    without_repeats(models)
+}
+
+/// [`catalog_is_free`], for the tests.
+#[cfg(test)]
+pub(crate) fn catalog_is_free_for_test(endpoint: &Endpoint) -> bool {
+    catalog_is_free(endpoint)
 }
 
 /// [`free_ids`], for the tests.

@@ -445,6 +445,75 @@ fn the_free_models_are_read_from_the_list() {
     assert!(agent::free_ids_for_test(r#"{"wrong": []}"#).is_empty());
 }
 
+/// A catalog that flags nothing is a catalog of free models: Cloudflare's
+/// hosted list has no `free` field, and reading "no flag" as "not free" would
+/// leave the fallback empty on the one provider whose allowance is largest.
+#[test]
+fn a_list_that_flags_nothing_is_a_list_of_free_models() {
+    let body = r#"{"data": [
+        {"id": "@cf/meta/llama-3.3-70b-instruct-fp8-fast"},
+        {"id": "@cf/qwen/qwen3.8-27b"}
+    ]}"#;
+    assert_eq!(
+        agent::free_ids_for_test(body),
+        vec![
+            "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+            "@cf/qwen/qwen3.8-27b"
+        ]
+    );
+    // An entry that is flagged false is still not free, even in that list.
+    let mixed = r#"{"data": [
+        {"id": "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "free": true},
+        {"id": "@cf/moonshotai/kimi-k2.6", "free": false}
+    ]}"#;
+    assert_eq!(
+        agent::free_ids_for_test(mixed),
+        vec!["@cf/meta/llama-3.3-70b-instruct-fp8-fast"]
+    );
+}
+
+/// A hosted catalog is asked what it has when a model is retired, because
+/// every entry on it is answered within the same daily allowance - and an
+/// ordinary provider with a key is not, because its other models cost money.
+#[test]
+fn which_endpoints_may_be_asked_for_their_other_models() {
+    let cloudflare = agent::Endpoint::new(
+        "https://api.cloudflare.com/client/v4/accounts/abc/ai/v1/chat/completions",
+        "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        "token",
+    );
+    assert!(agent::catalog_is_free_for_test(&cloudflare));
+    let groq = agent::Endpoint::new(
+        "https://api.groq.com/openai/v1/chat/completions",
+        "llama-3.3-70b-versatile",
+        "gsk_test",
+    );
+    assert!(!agent::catalog_is_free_for_test(&groq));
+}
+
+/// The fallback must not grow a second copy of the model's own name: a
+/// provider's id can contain the provider's prefix, and appending it again
+/// asks for "llama-3.3-70b-instruct-fp8-fast-fp8-fast".
+#[test]
+fn the_fallback_does_not_repeat_the_model_inside_its_own_id() {
+    assert_eq!(
+        agent::without_repeats_for_test(vec![
+            "@cf/meta/llama-3.3-70b-instruct-fp8-fast".to_owned(),
+            "@cf/meta/llama-3.3-70b-instruct-fp8-fast-fp8-fast".to_owned(),
+            "@cf/qwen/qwen3.8-27b".to_owned(),
+        ]),
+        vec![
+            "@cf/meta/llama-3.3-70b-instruct-fp8-fast".to_owned(),
+            "@cf/qwen/qwen3.8-27b".to_owned(),
+        ]
+    );
+    // An ordinary id survives untouched.
+    assert_eq!(
+        agent::without_repeats_for_test(vec!["llama-3.3-70b-versatile".to_owned()]),
+        vec!["llama-3.3-70b-versatile".to_owned()]
+    );
+}
+
 /// A retired model is retried with the next one; a wrong key or a malformed
 /// request is not, because every model would refuse it the same way and the
 /// retries would hide the reason.
