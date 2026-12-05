@@ -374,6 +374,30 @@ gh api repos/saksham123107-pixel/PRIME-CRAFT/check-runs/<job>/annotations \
   made. If the remaining free models are also dead, the sheet now says exactly what the service said
   - which is the next thing to act on, and would mean switching to an owner-supplied key.
 
+## 5f. Notifications that reach the phone (v0.0.12-beta)
+
+Three faults found by re-reading the code against the report "no notification, nothing about updates":
+
+1. **Nothing was ever posted.** Android 13+ silently drops everything an app posts until
+   `POST_NOTIFICATIONS` is granted, and the app only ever asked while starting an export. So update
+   news and announcements were built, "posted", and thrown away. Now asked **at start-up**, with one
+   `canNotify()` deciding the question everywhere.
+2. **A dropped notification was recorded as shown.** Both paths saved the version/notice id *before*
+   posting, so a refusal meant it was never tried again. Now recorded **only after a post succeeds**
+   (and for a notice, also when the phone will never show it, so it does not reappear each open).
+3. **The update offer could be invisible.** The day was recorded even when the request **failed**,
+   silencing the app for 24h exactly when it should retry; and the offer only appeared after a
+   successful check, so a phone with no network showed nothing and had no way to ask. The home screen
+   now **always** has a row - `Check for updates`, or the version and **Get**. `checkNow()` ignores
+   the daily rule and delivers its answer to the caller.
+4. **`release.yml` removed.** It fired on every `v*` tag, failed every time (no compileSdk 37
+   platform, wrong APK path, arm64 only), and duplicated the Android 6-16 workflow that succeeded.
+   One tag = one pipeline now. Its release notes (in-app updating, changelog) moved into the surviving
+   workflow, so the app's "new version" offer also says what changed.
+
+**Not verified on a device:** whether a notification is drawn and whether the APK installs. Both are
+now recorded only on success, so the next report is about what actually happened.
+
 ## 6. Immediate next engineering tasks
 
 1. ~~Get the Gradle failure~~ — done; see §5. The workflow publishes it as annotations.
@@ -393,7 +417,9 @@ gh api repos/saksham123107-pixel/PRIME-CRAFT/check-runs/<job>/annotations \
    id, reopen the app, and confirm the notification and the home-screen line appear exactly once.
 9. **Read the AI Editor's error text on a phone** (§5e). It now carries the service's own words; that
    is the fastest way to know whether the free tier works at all or an own key is needed.
-10. Keep this file updated with each commit, workflow run, failure, fix, and verified artifact.
+10. **Confirm on a phone** (§5f): the permission prompt at start-up, a notification in the shade, and
+    the `Check for updates` row offering v0.0.12-beta and installing it.
+11. Keep this file updated with each commit, workflow run, failure, fix, and verified artifact.
 
 ## 7. Working rules
 
