@@ -444,6 +444,15 @@ OpenAI-compatible endpoint, typed in.
 paste one thing"). It replaced `2026-12-05-ai-needs-key`, which was never right for long: the
 Cloudflare route changes what "one thing" is.
 
+**v0.0.15-beta - the model had to be on the free plan.** v0.0.14 shipped
+`@cf/meta/llama-3.3-70b-instruct-fp8-fast`, which is *priced* but not on Cloudflare's free-restriction
+list of what Workers Free may use: a phone could have been answered **403 "requires Workers Paid"** -
+asking once, then being sold to, which is the same failure in a different costume. Now
+`@cf/openai/gpt-oss-120b`: listed for Workers Free **and** documented with function calling (the tool
+call is the whole feature). Also: `error_message()` reads Cloudflare's `{"errors":[{"message":…}]}`
+envelope, a 403 now names the key *and* the account id *and* the paid-plan case instead of "the free
+endpoint needs none", and a 429 says the allowance **refills on its own** (Cloudflare: midnight UTC).
+
 **Release pipeline:** `concurrency.group` now includes `github.event_name`. Before, tagging a commit
 **cancelled the build of that same commit** on `main` (same ref-based group), so a tag could race the
 branch build it was cut from; runs that share a branch still cancel each other.
