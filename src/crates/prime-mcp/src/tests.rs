@@ -7,7 +7,7 @@
 use super::*;
 
 use concat_project::Command;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// The schema handed to a model is generated from `Command` itself. If a
 /// command were renamed or lost its doc comment, a model would be told
