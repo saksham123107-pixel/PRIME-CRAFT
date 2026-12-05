@@ -118,6 +118,8 @@ private const val LINKAGE_KEY = "linkage"
 private const val AI_URL = "aiUrl"
 private const val AI_MODEL = "aiModel"
 private const val AI_KEY = "aiKey"
+/** Only some providers need it (Cloudflare puts it in the URL); kept for those. */
+private const val AI_ACCOUNT = "aiAccount"
 
 /** The app's settings file, for the AI editor's own keys. */
 private fun settings(app: Application) =
@@ -185,6 +187,8 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     var aiModel by mutableStateOf(settings(app).getString(AI_MODEL, "").orEmpty())
         private set
     var aiKey by mutableStateOf(settings(app).getString(AI_KEY, "").orEmpty())
+        private set
+    var aiAccount by mutableStateOf(settings(app).getString(AI_ACCOUNT, "").orEmpty())
         private set
     /** A long operation in progress, shown over the editor ("Importing"). */
     var busy: String? by mutableStateOf(null)
@@ -398,12 +402,14 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     }
 
     /** Remembers where the AI editor points, so it is typed once, not every prompt. */
-    fun aiConfigure(url: String, model: String, key: String) {
+    fun aiConfigure(url: String, model: String, key: String, account: String) {
         aiUrl = url.trim()
         aiModel = model.trim()
         aiKey = key.trim()
+        aiAccount = account.trim()
         settings(getApplication()).edit()
             .putString(AI_URL, aiUrl).putString(AI_MODEL, aiModel).putString(AI_KEY, aiKey)
+            .putString(AI_ACCOUNT, aiAccount)
             .apply()
     }
 
@@ -427,7 +433,12 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                 runCatching {
                     io.github.artcraftandroid.capcraft.core.aiEdit(
                         s,
-                        AiSettings(url = aiUrl, model = aiModel, key = aiKey),
+                        AiSettings(
+                            url = aiUrl,
+                            model = aiModel,
+                            key = aiKey,
+                            account = aiAccount,
+                        ),
                         text,
                     )
                 }

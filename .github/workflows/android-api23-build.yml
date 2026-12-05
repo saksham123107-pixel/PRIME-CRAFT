@@ -295,15 +295,21 @@ jobs:
 
           **What changed: the AI Editor now works on the first prompt.**
 
-          OpenCode's free model stopped accepting this app - it now answers every outside app with
-          \"free models work in OpenCode; subscribe\", so there is nothing left to wait for. The editor
-          no longer pretends otherwise. Open a project, tap **AI Editor**, tap **Set up the AI**, tap
-          **Groq**, and paste a free key from \`console.groq.com\` (sign in, API Keys, Create). One
-          paste, once, kept on the phone.
+          OpenCode's free model stopped accepting this app - it answers every outside app with
+          \"free models work in OpenCode; subscribe\", so there is nothing left to wait for. The
+          editor no longer pretends otherwise: it asks for what it needs, once, on the phone.
 
-          **Groq, OpenRouter, OpenAI and Gemini** are one tap each, and any other OpenAI-compatible
-          endpoint still works under Endpoint. If the AI says it needs a key, that is this: it is
-          asking once instead of failing after a round trip.
+          Open a project, tap **AI Editor**, tap **Set up the AI**, pick a provider and paste what it
+          asks for:
+
+          | Provider | What it asks for | Free allowance |
+          |---|---|---|
+          | **Groq** (fastest) | a key from \`console.groq.com\` | generous, per minute |
+          | **Cloudflare** | a token from \`dash.cloudflare.com\` and your account id | 10,000 neurons a day, no card |
+          | OpenRouter, OpenAI, Gemini | their own key | their own |
+
+          One paste, once, kept on the phone - never sent anywhere except the endpoint you chose.
+          If a model is retired, the app asks the provider what it has instead of dying with it.
 
           This text is what the app shows when it offers the update, so it is the changelog the
           person actually reads - write what changed here.

@@ -36,6 +36,11 @@ pub struct AiSettings {
     pub model: String,
     /// The bearer token. Without one there is no model to ask.
     pub key: String,
+    /// A second identifier some providers put *in the URL* rather than in a
+    /// header. Cloudflare is the one that made this necessary: its endpoint is
+    /// `/accounts/{account id}/ai/v1/chat/completions`, so a URL and a token
+    /// alone cannot address a model there. Empty for every other provider.
+    pub account: String,
 }
 
 /// The model asked for when nobody has picked one.
@@ -54,18 +59,56 @@ pub const DEFAULT_URL: &str = "https://api.groq.com/openai/v1/chat/completions";
 /// The services a person is most likely to have, so the sheet can offer them
 /// by name instead of asking for a URL. Each is OpenAI-compatible, so nothing
 /// else in the app changes: the choice only fills in a URL and a model.
-pub const PROVIDERS: &[(&str, &str, &str)] = &[
-    ("Groq", "https://api.groq.com/openai/v1/chat/completions", "llama-3.3-70b-versatile"),
-    ("OpenRouter", "https://openrouter.ai/api/v1/chat/completions", "meta-llama/llama-3.3-70b-instruct:free"),
-    ("OpenAI", "https://api.openai.com/v1/chat/completions", "gpt-4o-mini"),
-    ("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "gemini-2.0-flash"),
+pub const PROVIDERS: &[(&str, &str, &str, &str)] = &[
+    ("Groq", "https://api.groq.com/openai/v1/chat/completions", "llama-3.3-70b-versatile", ""),
+    (
+        "OpenRouter",
+        "https://openrouter.ai/api/v1/chat/completions",
+        "meta-llama/llama-3.3-70b-instruct:free",
+        "",
+    ),
+    ("OpenAI", "https://api.openai.com/v1/chat/completions", "gpt-4o-mini", ""),
+    (
+        "Gemini",
+        "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        "gemini-2.0-flash",
+        "",
+    ),
+    (
+        // 10,000 neurons a day at no charge - a few hundred prompts - and the
+        // allowance is per account, not per client, so a phone can use it.
+        // Its OpenAI-compatible surface, not the older `/ai/run/<model>` one,
+        // so the model goes in the body.
+        "Cloudflare",
+        "https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1/chat/completions",
+        "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        "your account id, from the Workers AI page",
+    ),
 ];
+
+/// Where a provider's account id goes when the provider's URL has a slot for
+/// it. Any other URL is used as typed, which keeps a plain endpoint simple.
+const ACCOUNT_SLOT: &str = "{account}";
 
 /// What is missing before a prompt can be sent, in words the sheet can show.
 ///
 /// Saying it here is better than a provider's refusal arriving a minute later:
 /// the person learns what to do instead of reading a sales page.
 pub fn missing_key_message(settings: &AiSettings) -> Option<&'static str> {
+    // The account-id check comes first: with Cloudflare picked and no id, the
+    // key is not what is missing, and naming the wrong field sends the person
+    // back to the sheet twice.
+    let url = if settings.url.trim().is_empty() {
+        DEFAULT_URL
+    } else {
+        settings.url.trim()
+    };
+    if url.contains(ACCOUNT_SLOT) && settings.account.trim().is_empty() {
+        return Some(
+            "Cloudflare's endpoint needs your account id as well as its token. Open Change \
+             the model, paste both, and try again - the id is on the Workers AI page.",
+        );
+    }
     if settings.key.trim().is_empty() {
         Some(
             "The AI needs a key. Open Change the model, pick a provider (Groq is free), \
@@ -89,6 +132,9 @@ impl AiSettings {
         } else {
             self.url.trim()
         };
+        // A URL with a slot in it is filled here, once, so the rest of the app
+        // only ever sees a URL that can be posted to.
+        let url = url.replace(ACCOUNT_SLOT, self.account.trim());
         prime_mcp::Endpoint {
             url: url.to_owned(),
             model,
@@ -103,11 +149,12 @@ impl AiSettings {
 pub fn provider_defaults(provider: String) -> Option<ProviderDefault> {
     PROVIDERS
         .iter()
-        .find(|(name, _, _)| name.eq_ignore_ascii_case(provider.trim()))
-        .map(|(name, url, model)| ProviderDefault {
+        .find(|(name, _, _, _)| name.eq_ignore_ascii_case(provider.trim()))
+        .map(|(name, url, model, account_hint)| ProviderDefault {
             name: (*name).to_owned(),
             url: (*url).to_owned(),
             model: (*model).to_owned(),
+            account_hint: (*account_hint).to_owned(),
         })
 }
 
@@ -117,6 +164,9 @@ pub struct ProviderDefault {
     pub name: String,
     pub url: String,
     pub model: String,
+    /// What the account box is for, when the provider needs one; empty when
+    /// it does not, which is the ordinary case.
+    pub account_hint: String,
 }
 
 /// The providers the app offers by name, in the order it offers them.
@@ -124,10 +174,11 @@ pub struct ProviderDefault {
 pub fn providers() -> Vec<ProviderDefault> {
     PROVIDERS
         .iter()
-        .map(|(name, url, model)| ProviderDefault {
+        .map(|(name, url, model, account_hint)| ProviderDefault {
             name: (*name).to_owned(),
             url: (*url).to_owned(),
             model: (*model).to_owned(),
+            account_hint: (*account_hint).to_owned(),
         })
         .collect()
 }
@@ -197,4 +248,52 @@ pub fn ai_edit(
         view: session.view(),
         model: outcome.model,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cloudflare_url_is_filled_in_with_the_account_id() {
+        // The slot is part of the offer, so the offer must be a URL that can be
+        // posted to once the id is there - not an example that 404s.
+        let cloudflare = provider_defaults("cloudflare".to_owned()).expect("offered by name");
+        let settings = AiSettings {
+            url: cloudflare.url,
+            model: cloudflare.model,
+            key: "token".to_owned(),
+            account: "abc123".to_owned(),
+        };
+        let endpoint = settings.endpoint();
+        assert!(endpoint.url.contains("accounts/abc123/ai"), "{}", endpoint.url);
+        assert!(!endpoint.url.contains(ACCOUNT_SLOT));
+        assert_eq!(endpoint.model, "@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+    }
+
+    #[test]
+    fn a_missing_account_id_is_named_before_a_missing_key() {
+        let cloudflare = provider_defaults("Cloudflare".to_owned()).expect("offered by name");
+        let settings = AiSettings {
+            url: cloudflare.url,
+            model: cloudflare.model,
+            key: "token".to_owned(),
+            account: String::new(),
+        };
+        let said = missing_key_message(&settings).expect("refused before the network");
+        assert!(said.contains("account id"), "{said}");
+    }
+
+    #[test]
+    fn a_provider_without_an_account_box_is_not_asked_for_one() {
+        let groq = provider_defaults("Groq".to_owned()).expect("offered by name");
+        assert_eq!(groq.account_hint, "");
+        let settings = AiSettings {
+            url: groq.url,
+            model: groq.model,
+            key: "key".to_owned(),
+            account: String::new(),
+        };
+        assert!(missing_key_message(&settings).is_none());
+    }
 }

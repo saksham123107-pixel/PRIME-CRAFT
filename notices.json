@@ -1,9 +1,9 @@
 {
   "notices": [
     {
-      "id": "2026-12-05-ai-needs-key",
-      "title": "AI Editor: needs your own key now",
-      "body": "OpenCode's free AI stopped working for apps outside its own (they now ask for a subscription). Tap Change the model in the AI Editor, pick Groq (free), paste its key. Everything else works as before.",
+      "id": "2026-12-06-ai-pick-a-provider",
+      "title": "AI Editor: pick a provider, paste one thing",
+      "body": "OpenCode's free AI now refuses apps outside its own, so the editor asks you for a key once. Tap AI Editor, then Set up the AI: Groq is free and fastest. Cloudflare gives 10,000 free requests a day and needs your account id as well. Either way it is pasted once and kept on your phone.",
       "url": ""
     },
     {

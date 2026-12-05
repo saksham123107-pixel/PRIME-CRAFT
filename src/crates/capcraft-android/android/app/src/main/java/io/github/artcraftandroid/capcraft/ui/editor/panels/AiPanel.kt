@@ -70,6 +70,7 @@ fun AiPanel(vm: EditorViewModel) {
     var url by remember(vm.aiUrl) { mutableStateOf(vm.aiUrl) }
     var model by remember(vm.aiModel) { mutableStateOf(vm.aiModel) }
     var key by remember(vm.aiKey) { mutableStateOf(vm.aiKey) }
+    var account by remember(vm.aiAccount) { mutableStateOf(vm.aiAccount) }
 
     PanelFrame(
         title = "AI Editor",
@@ -79,7 +80,7 @@ fun AiPanel(vm: EditorViewModel) {
         onDone = {
             // Settings are kept as the sheet closes, so the next prompt is a
             // prompt and not a setup.
-            vm.aiConfigure(url, model, key)
+            vm.aiConfigure(url, model, key, account)
             vm.panel = null
         },
     ) {
@@ -168,7 +169,11 @@ fun AiPanel(vm: EditorViewModel) {
 
             // No key, no AI: said here, where it can be acted on, rather than
             // as a provider's refusal a minute after tapping the wand.
-            val needsKey = vm.aiKey.isBlank()
+            // An account id, where the endpoint wants one, is as needed as the
+            // key: both are this app asking for something once instead of
+            // failing after the round trip.
+            val wantsAccount = url.contains("{account}")
+            val needsKey = key.isBlank() || (wantsAccount && account.isBlank())
             Spacer(Modifier.height(6.dp))
             Box(Modifier.clickable { configuring = !configuring }) {
                 Text(
@@ -187,8 +192,9 @@ fun AiPanel(vm: EditorViewModel) {
             if (configuring) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Pick a provider, paste its key. Groq is free and answers fastest; " +
-                        "any OpenAI-compatible endpoint works too.",
+                    "Pick a provider, paste its key. Groq is free and answers fastest; Cloudflare " +
+                        "has a daily free allowance and asks for an account id as well. Any " +
+                        "OpenAI-compatible endpoint works.",
                     style = Type.Small.copy(color = Palette.TextSecondary, fontSize = 11.sp),
                 )
                 Spacer(Modifier.height(6.dp))
@@ -220,13 +226,24 @@ fun AiPanel(vm: EditorViewModel) {
                     }
                 }
                 Spacer(Modifier.height(8.dp))
+                // Cloudflare's account id is part of the address, not a header,
+                // so it is a field of its own - and only for providers whose
+                // URL has a slot for it.
+                val accountHint = providerList
+                    .firstOrNull { it.url.trim() == url.trim() }
+                    ?.accountHint
+                    .orEmpty()
+                if (accountHint.isNotEmpty()) {
+                    Field("Account", accountHint, account) { account = it }
+                }
                 Field("Key", "paste the provider's key", key) { key = it }
                 Field("Endpoint", "https://…/v1/chat/completions", url) { url = it }
                 Field("Model", "the provider's model id", model) { model = it }
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "Your key stays on this phone, in the app's own settings. It is sent only to " +
-                        "the endpoint above.",
+                        "the endpoint above - and never to anywhere else, this app has no server " +
+                        "of its own to pass it to.",
                     style = Type.Small.copy(color = Palette.TextSecondary, fontSize = 11.sp),
                 )
             }
