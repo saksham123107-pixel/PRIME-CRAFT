@@ -22,44 +22,116 @@ use serde_json::Value;
 use crate::session::MobileSession;
 use crate::MobileError;
 
-/// Where the model is. Empty fields fall back to the free endpoint, so a
-/// person who has configured nothing still has an AI editor.
+/// Where the model is.
+///
+/// A key is required: the one keyless endpoint this app used to rely on now
+/// refuses requests from outside its own client, so there is nothing left to
+/// fall back to silently. The app asks for the key once, in its own words, and
+/// everything else about an AI edit is unchanged.
 #[derive(uniffi::Record, Clone, Debug, Default)]
 pub struct AiSettings {
-    /// An OpenAI-compatible chat endpoint. Empty means OpenCode's free one.
+    /// An OpenAI-compatible chat endpoint. Empty means [DEFAULT_URL].
     pub url: String,
-    /// The model's id at that endpoint.
+    /// The model's id at that endpoint. Empty means [DEFAULT_MODEL].
     pub model: String,
-    /// The bearer token. Empty is a keyless endpoint.
+    /// The bearer token. Without one there is no model to ask.
     pub key: String,
 }
 
-/// The model the free endpoint is asked for when nobody has picked one. Free
-/// models rotate; this is the one that has been offered longest.
-pub const DEFAULT_MODEL: &str = "deepseek-v4-flash-free";
+/// The model asked for when nobody has picked one.
+///
+/// Groq's fast free-tier model: the provider that answers a phone for nothing
+/// with nothing but a key. The free tier this app used to default to now
+/// refuses outside clients outright ("Free models work in OpenCode; subscribe
+/// to OpenCode Go"), so a default that needs a key is the honest one - and the
+/// app asks for the key once, in its own words, rather than failing at the
+/// first prompt with a provider's sales page.
+pub const DEFAULT_MODEL: &str = "llama-3.3-70b-versatile";
+
+/// The endpoint the default model belongs to.
+pub const DEFAULT_URL: &str = "https://api.groq.com/openai/v1/chat/completions";
+
+/// The services a person is most likely to have, so the sheet can offer them
+/// by name instead of asking for a URL. Each is OpenAI-compatible, so nothing
+/// else in the app changes: the choice only fills in a URL and a model.
+pub const PROVIDERS: &[(&str, &str, &str)] = &[
+    ("Groq", "https://api.groq.com/openai/v1/chat/completions", "llama-3.3-70b-versatile"),
+    ("OpenRouter", "https://openrouter.ai/api/v1/chat/completions", "meta-llama/llama-3.3-70b-instruct:free"),
+    ("OpenAI", "https://api.openai.com/v1/chat/completions", "gpt-4o-mini"),
+    ("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "gemini-2.0-flash"),
+];
+
+/// What is missing before a prompt can be sent, in words the sheet can show.
+///
+/// Saying it here is better than a provider's refusal arriving a minute later:
+/// the person learns what to do instead of reading a sales page.
+pub fn missing_key_message(settings: &AiSettings) -> Option<&'static str> {
+    if settings.key.trim().is_empty() {
+        Some(
+            "The AI needs a key. Open Change the model, pick a provider (Groq is free), \
+             paste its key, and try again.",
+        )
+    } else {
+        None
+    }
+}
 
 impl AiSettings {
-    /// The endpoint these settings describe, defaulted to the free one.
+    /// The endpoint these settings describe: the named one, or the default.
     fn endpoint(&self) -> prime_mcp::Endpoint {
         let model = if self.model.trim().is_empty() {
             DEFAULT_MODEL.to_owned()
         } else {
             self.model.trim().to_owned()
         };
-        if self.url.trim().is_empty() {
-            // The free tier answers only requests that name a session, and a
-            // fresh one per run keeps a run off a single crowded backend.
-            let session = format!("prime-craft-{}", std::process::id());
-            return prime_mcp::Endpoint::opencode_free(&model, &session);
-        }
+        let url = if self.url.trim().is_empty() {
+            DEFAULT_URL
+        } else {
+            self.url.trim()
+        };
         prime_mcp::Endpoint {
-            url: self.url.trim().to_owned(),
+            url: url.to_owned(),
             model,
             key: self.key.trim().to_owned(),
             headers: Vec::new(),
         }
     }
 }
+
+/// One provider's default, so the sheet can fill both fields at once.
+#[uniffi::export]
+pub fn provider_defaults(provider: String) -> Option<ProviderDefault> {
+    PROVIDERS
+        .iter()
+        .find(|(name, _, _)| name.eq_ignore_ascii_case(provider.trim()))
+        .map(|(name, url, model)| ProviderDefault {
+            name: (*name).to_owned(),
+            url: (*url).to_owned(),
+            model: (*model).to_owned(),
+        })
+}
+
+/// A provider's name, endpoint and model, for a chooser in the app.
+#[derive(uniffi::Record, Clone, Debug)]
+pub struct ProviderDefault {
+    pub name: String,
+    pub url: String,
+    pub model: String,
+}
+
+/// The providers the app offers by name, in the order it offers them.
+#[uniffi::export]
+pub fn providers() -> Vec<ProviderDefault> {
+    PROVIDERS
+        .iter()
+        .map(|(name, url, model)| ProviderDefault {
+            name: (*name).to_owned(),
+            url: (*url).to_owned(),
+            model: (*model).to_owned(),
+        })
+        .collect()
+}
+
 
 /// What one prompt did, as the app shows it.
 #[derive(uniffi::Record, Clone, Debug)]
@@ -107,6 +179,11 @@ pub fn ai_edit(
     let prompt = prompt.trim();
     if prompt.is_empty() {
         return Err(MobileError::Failed("type an edit first".to_owned()));
+    }
+    // Refused here, before the network: a request that cannot succeed should
+    // say what is missing rather than wait for a provider to say it worse.
+    if let Some(problem) = missing_key_message(&settings) {
+        return Err(MobileError::Failed(problem.to_owned()));
     }
     let endpoint = settings.endpoint();
     let mut timeline = OpenTimeline {

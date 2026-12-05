@@ -22,16 +22,6 @@ use serde_json::{json, Value};
 use crate::project::Timeline;
 use crate::tools;
 
-/// How this app introduces itself to the free endpoint.
-///
-/// The free tier accepts a request only from a client that calls itself an
-/// OpenCode build of at least 1.18.0, so that is what it is told - with this
-/// app named in the same string rather than hidden. It is a statement about
-/// the wire format this app speaks (the client's own, unmodified), not a claim
-/// to be that program: nothing here ships their code or talks to their servers
-/// beyond the endpoint itself.
-pub const OPENCODE_AGENT: &str = "opencode/latest/1.18.0/prime-craft";
-
 /// How many rounds of "call a tool, read the answer" one prompt may take
 /// before it is stopped. A model that loops costs money on a phone plan, so
 /// the loop is bounded rather than trusted.
@@ -47,39 +37,27 @@ pub struct Endpoint {
     pub model: String,
     /// The bearer token; empty when the endpoint wants none.
     pub key: String,
-    /// Headers the endpoint needs besides the token. OpenCode's console asks
-    /// for a session header before it will answer with a free model; others
-    /// want none, and an empty list is the ordinary case.
+    /// Headers the endpoint needs besides the token. Most want none, and an
+    /// empty list is the ordinary case; a service with its own convention (a
+    /// project header, a region) is described by adding one.
     pub headers: Vec<(String, String)>,
 }
 
 impl Endpoint {
-    /// OpenCode's free models: no key, no account, no card.
+    /// What a provider needs: an OpenAI-compatible URL, a model, and a key.
     ///
-    /// The console serves a rotating set at zero cost, and answers only
-    /// requests that name a session - the header is what tells it the call
-    /// came from inside an OpenCode client rather than from anyone's script.
-    /// No value is checked, so one of our own is as good as theirs; it is sent
-    /// so the request is well-formed, not to get around anything.
-    ///
-    /// Free models are offered for a limited time and share an unpublished
-    /// rate limit, so this is a starting point rather than a guarantee: when
-    /// it stops answering, [`Endpoint`] takes any OpenAI-compatible endpoint
-    /// with a key of its own and nothing else changes.
-    pub fn opencode_free(model: &str, session: &str) -> Self {
+    /// There was once a keyless constructor here, for a provider's free tier.
+    /// It stopped working: that service now answers "Free models work in
+    /// OpenCode; subscribe to OpenCode Go" to any client that is not its own.
+    /// It is removed rather than left as a trap, because a key is now the
+    /// price of an AI editor that answers - and the app asks for one once, in
+    /// its own words, instead of sending a request that cannot succeed.
+    pub fn new(url: &str, model: &str, key: &str) -> Self {
         Self {
-            url: "https://opencode.ai/zen/v1/chat/completions".to_owned(),
+            url: url.to_owned(),
             model: model.to_owned(),
-            key: String::new(),
-            headers: vec![
-                ("x-opencode-session".to_owned(), session.to_owned()),
-                // The free tier reads the caller's identity from the
-                // User-Agent and refuses anything that is not an OpenCode
-                // client of a recent enough version. This is the app saying
-                // which client it is; PRIME CRAFT's own identity is in the
-                // name, so a service reading its logs can see what called.
-                ("User-Agent".to_owned(), OPENCODE_AGENT.to_owned()),
-            ],
+            key: key.to_owned(),
+            headers: Vec::new(),
         }
     }
 }
