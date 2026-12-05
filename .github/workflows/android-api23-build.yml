@@ -311,9 +311,9 @@ jobs:
           One paste, once - and this build keeps it as you type, so closing the sheet with the back
           gesture no longer loses it. Never sent anywhere except the endpoint you chose.
 
-          Fixed in this build: the AI's tools are sent in the shape strict providers require (the
-          previous build's "property 'type' is missing" 400), a big project no longer grows the
-          request until a server refuses it, and the line under an answer now shows the model, the
+          Fixed in this build: the AI's tools are now sent in the shape strict providers require
+          (the previous build's 400 about a missing tool type), a big project no longer grows the
+          request until a server refuses it, and the line under an answer shows the model, the
           rounds, and the size of the largest request - so a refusal about size is a number, not a
           guess.
 
