@@ -553,13 +553,24 @@ fn a_refusal_quotes_what_the_service_said() {
     assert!(said.contains("400"));
     assert!(said.contains("4096 bytes"), "how much was sent, so a size limit can be ruled out");
 
-    // a 429 is the one refusal with an answer other than "change the request"
+    // a 429 is an allowance, not a mistake: the answer is when it refills
     let limited = agent::diagnose_for_test(429, "{}", 10);
-    assert!(limited.contains("limit"), "{limited}");
+    assert!(limited.contains("free allowance"), "{limited}");
     assert!(
-        limited.contains("choose another model"),
+        limited.contains("refills on its own"),
         "it says what to do: {limited}"
     );
+
+    // a 403 can be a model outside the free plan rather than a bad key, so the
+    // advice covers both instead of sending the person to re-paste a good key
+    let plan = agent::diagnose_for_test(
+        403,
+        r#"{"errors":[{"message":"model requires Workers Paid"}]}"#,
+        10,
+    );
+    assert!(plan.contains("needs a paid plan"), "{plan}");
+    assert!(plan.contains("account id"), "{plan}");
+    assert!(plan.contains("another provider"), "{plan}");
 
     // a body that is not the documented shape is still quoted, not swallowed
     let odd = agent::diagnose_for_test(400, "<html>Bad Request</html>", 10);

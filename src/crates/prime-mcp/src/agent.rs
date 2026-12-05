@@ -456,10 +456,14 @@ fn diagnose(code: u16, body: &str, sent: usize) -> String {
             "the model's server refused the request as malformed (400): {reason}. \
              [{sent} bytes sent]"
         ),
+        // 403 is also what a provider answers when a model is outside the free
+        // allowance (Cloudflare: "requires Workers Paid"), so the advice is not
+        // "the key is wrong" on its own.
         401 | 403 => format!(
-            "the model's server refused this app ({}): {reason}. If you set an endpoint \
-             yourself, check its key; the free endpoint needs none, and can stop answering \
-             for a while when its shared limit is reached.",
+            "the model's server refused this request ({}): {reason}. Check the key in the AI \
+             Editor - a freshly made key is the usual cause - and, for Cloudflare, the \
+             account id as well. If the provider says the model needs a paid plan, pick \
+             another provider.",
             code
         ),
         404 => format!(
@@ -467,11 +471,11 @@ fn diagnose(code: u16, body: &str, sent: usize) -> String {
              model's name."
         ),
         413 => format!("the request was too large (413): {reason}"),
-        // 429 is the free tier's shared limit, and the one refusal with an
-        // answer that is not "change something": wait, or use your own key.
+        // 429 is a free allowance reached: it refills on its own, so the
+        // useful answer is when, or which other provider to use meanwhile.
         429 => format!(
-            "the free endpoint's shared limit is used up for now (429): {reason}. \
-             Try again later, or choose another model and key in the AI Editor."
+            "the provider's free allowance is used up for now (429): {reason}. It refills on \
+             its own - Cloudflare's at midnight UTC - or pick another provider in the AI Editor."
         ),
         _ => format!("the model's server answered {code}: {reason}"),
     }
@@ -481,6 +485,16 @@ fn diagnose(code: u16, body: &str, sent: usize) -> String {
 /// says what it actually objected to.
 fn error_message(body: &str) -> Option<String> {
     let value: Value = serde_json::from_str(body).ok()?;
+    // Cloudflare's REST envelope: {"errors": [{"message": "..."}], "success": false}
+    if let Some(message) = value
+        .get("errors")
+        .and_then(Value::as_array)
+        .and_then(|errors| errors.first())
+        .and_then(|entry| entry.get("message"))
+        .and_then(Value::as_str)
+    {
+        return Some(message.trim().to_owned());
+    }
     let error = value.get("error")?;
     // OpenAI and its imitators: {"error": {"message": "..."}}
     if let Some(message) = error.get("message").and_then(Value::as_str) {
