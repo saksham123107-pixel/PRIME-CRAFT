@@ -1,6 +1,12 @@
 {
   "notices": [
     {
+      "id": "2026-12-04-ai-400",
+      "title": "AI Editor: known bug, being fixed",
+      "body": "Prompts are currently failing with \"error 400\". That is on us, not you. A fix is on the way - nothing you have made is affected.",
+      "url": ""
+    },
+    {
       "id": "2026-12-04-install-trouble",
       "title": "Install trouble? Here is the way out",
       "body": "If v0.0.10 will not install, send me the exact error message. Do NOT uninstall: your projects live inside the app and uninstalling deletes them.",
