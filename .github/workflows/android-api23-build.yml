@@ -293,7 +293,7 @@ jobs:
           | \`prime-craft-$tag-arm64-v8a.apk\` | 64-bit ARM — almost every phone since 2016 |
           | \`prime-craft-$tag-armeabi-v7a.apk\` | 32-bit ARM — older phones; no ONNX features |
 
-          **What changed: the AI Editor now works on the first prompt.**
+          **What changed: the AI Editor works on the first prompt, and keeps your key.**
 
           OpenCode's free model stopped accepting this app - it answers every outside app with
           \"free models work in OpenCode; subscribe\", so there is nothing left to wait for. The
@@ -308,8 +308,14 @@ jobs:
           | **Cloudflare** | a token from \`dash.cloudflare.com\` and your account id | 10,000 free neurons a day |
           | OpenRouter, OpenAI, Gemini | their own key | their own |
 
-          One paste, once, kept on the phone - never sent anywhere except the endpoint you chose.
-          If a model is retired, the app asks the provider what it has instead of dying with it.
+          One paste, once - and this build keeps it as you type, so closing the sheet with the back
+          gesture no longer loses it. Never sent anywhere except the endpoint you chose.
+
+          Fixed in this build: the AI's tools are sent in the shape strict providers require (the
+          previous build's "property 'type' is missing" 400), a big project no longer grows the
+          request until a server refuses it, and the line under an answer now shows the model, the
+          rounds, and the size of the largest request - so a refusal about size is a number, not a
+          guess.
 
           This text is what the app shows when it offers the update, so it is the changelog the
           person actually reads - write what changed here.
