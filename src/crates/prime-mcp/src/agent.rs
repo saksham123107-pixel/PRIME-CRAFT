@@ -394,27 +394,34 @@ fn catalog_is_free(endpoint: &Endpoint) -> bool {
     url.contains("/accounts/") && url.contains("/ai/v1/")
 }
 
-/// Drops a model whose name is another model's name with that same name
-/// appended to it: the fallback appends a provider to the last part of an id,
-/// and a provider's ids can already contain it, so
-/// "llama-3.3-70b-instruct-fp8-fast" can arrive as
-/// "llama-3.3-70b-instruct-fp8-fast-fp8-fast". Nothing is served at that
-/// address, and asking for it wastes the one retry that was left.
+/// Drops a name that is another model's name with a fragment of it repeated.
+///
+/// A provider's catalog can list "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+/// next to "…-fp8-fast-fp8-fast": the second is the first with its own tail
+/// appended, and nothing answers at that address. Trying it costs the retry
+/// that was meant to save the prompt.
+///
+/// The test is narrow on purpose - the extra part must repeat something the
+/// name already contains. Two real models whose names merely start alike
+/// ("llama-3.3" and "llama-3.3-70b") are both kept, because "70b" is not part
+/// of the first name.
 fn without_repeats(models: Vec<String>) -> Vec<String> {
-    let lasts: Vec<String> = models
-        .iter()
-        .map(|model| model.rsplit('/').next().unwrap_or(model).to_lowercase())
-        .collect();
-    models
-        .into_iter()
-        .zip(lasts.iter())
-        .filter(|(_, last)| {
-            !lasts
-                .iter()
-                .any(|other| other.len() < last.len() && last.ends_with(other.as_str()))
-        })
-        .map(|(model, _)| model)
-        .collect()
+    let lower: Vec<String> = models.iter().map(|model| model.to_lowercase()).collect();
+    let mut kept = Vec::with_capacity(models.len());
+    for (model, name) in models.into_iter().zip(lower.iter()) {
+        let repeats_itself = lower.iter().any(|other| {
+            other.len() < name.len()
+                && name.starts_with(other.as_str())
+                && {
+                    let added = name[other.len()..].trim_start_matches('-');
+                    !added.is_empty() && other.contains(added)
+                }
+        });
+        if !repeats_itself {
+            kept.push(model);
+        }
+    }
+    kept
 }
 
 /// Whether a refusal means this model is gone rather than the request wrong.

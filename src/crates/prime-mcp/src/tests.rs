@@ -518,6 +518,12 @@ fn the_fallback_does_not_repeat_the_model_inside_its_own_id() {
         agent::without_repeats_for_test(vec!["@cf/qwen/qwen3.8-27b".to_owned()]),
         vec!["@cf/qwen/qwen3.8-27b".to_owned()]
     );
+    // And the second: two real models whose names only start alike are both
+    // kept, because neither one's name contains the part that separates them.
+    assert_eq!(
+        agent::without_repeats_for_test(vec!["llama-3.3".to_owned(), "llama-3.3-70b".to_owned()]),
+        vec!["llama-3.3".to_owned(), "llama-3.3-70b".to_owned()]
+    );
 }
 
 /// A retired model is retried with the next one; a wrong key or a malformed
